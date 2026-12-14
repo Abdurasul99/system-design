@@ -61,7 +61,7 @@ test('unit · multilingual data and date integrity',()=>{
     const {run}=application()
     assert.equal(run('curriculum.length===17 && tests.length===17 && terms.length===17 && references.length===17'),true)
     assert.equal(run('curriculum.every(section=>section.length===13&&section.every((row,index)=>row.length===[3,3,1,4,3,4,3,4,3,4,3,3,3][index]&&row.every(text=>text.trim())))'),true)
-    assert.equal(run('caseData.length===23 && reports.length===23 && new Set(reports).size===23'),true)
+    assert.equal(run('caseData.length===42 && reports.length===42 && new Set(reports).size===42'),true)
     assert.equal(run('caseData.every(record=>record.question.split("|").length===3&&record.date<="2026-12-14"&&Number.isFinite(Date.parse(record.date))&&validLesson(record.related)&&new URL(reports[record.index]).protocol==="https:")'),true)
     assert.equal(run('dictionary.concat(terms).every(row=>row.length===4&&row.every(value=>value.trim()))'),true)
     assert.equal(run('new Set(directory.map(row=>row[0])).size'),500)
@@ -104,15 +104,15 @@ for(const language of [0,1,2]){
         }
     })
     for(const width of [390,1280]){
-        test('integration · render all 160 stages at '+width+' in language '+language,()=>{
+        test('integration · render all 236 stages at '+width+' in language '+language,()=>{
             const {run,node}=application()
             run('language='+language+';innerWidth='+width)
-            for(let index=0;index<40;index++){
+            for(let index=0;index<59;index++){
                 run(index<17?'choose('+index+')':'openCase('+(index-17)+')')
                 assert.equal(run('current()[2][0].split(",").length'),4)
                 for(let step=0;step<4;step++){
                     run('jump('+step+')')
-                    assert.match(node('scene').innerHTML,/animateMotion/)
+                    assert.ok(node('scene').innerHTML.includes('data-scenario="'+index+'" data-phase="'+step+'"'))
                     assert.doesNotMatch(node('scene').innerHTML+node('explain').innerHTML,/undefined|NaN|\[object Object\]/)
                     assert.ok(run('current()[4+step*2].length===3 && translate(current()[4+step*2]).length>=12'))
                     assert.ok(run('stage(step)[0].split(" ")[0].split(">").every(value=>Number(value)>=0&&Number(value)<4)'))
@@ -130,7 +130,7 @@ test('integration · GPU allocation follows each phase',()=>{
     assert.match(node('extra').innerHTML,/1 общий/)
 })
 test('unit · no missing local assets or embedded remote scripts',()=>{
-    assert.equal(assets.length,6)
+    assert.equal(assets.length,7)
     for(const asset of assets){
         assert.match(asset,/^[a-z]+\.js$/)
         assert.ok(filesystem.statSync(path.join(root,asset)).size>0)
@@ -139,8 +139,8 @@ test('unit · no missing local assets or embedded remote scripts',()=>{
 test('integration · employer labels, counters and language switching',()=>{
     const {run,node}=application()
     run('showCompanies()')
-    assert.equal(run('employers.length'),19)
-    for(let index=0;index<19;index++){
+    assert.equal(run('employers.length'),24)
+    for(let index=0;index<24;index++){
         run('selectEmployer('+index+')')
         const count=run('caseData.filter(record=>record.company===employer).length')
         assert.equal(node('companyList').innerHTML.match(/class="case"/g).length,count)
@@ -149,7 +149,7 @@ test('integration · employer labels, counters and language switching',()=>{
     assert.equal(run('employer'),'OpenAI')
     assert.equal(node('companyList').innerHTML.match(/class="case"/g).length,2)
     run('selectEmployer(-1)')
-    assert.equal(node('companyList').innerHTML.match(/class="case"/g).length,23)
+    assert.equal(node('companyList').innerHTML.match(/class="case"/g).length,42)
 })
 test('brand assets · each employer has a distinct local SVG and accessible name',()=>{
     const {run}=application()
@@ -169,9 +169,9 @@ test('brand assets · logos appear in filters, cards, details and translated vie
     const {run,node}=application()
     for(const language of [0,1,2]){
         run('language='+language+';showCompanies()')
-        assert.equal(node('content').innerHTML.match(/<img /g).length,19)
-        assert.equal(node('companyList').innerHTML.match(/<img /g).length,23)
-        for(let index=0;index<23;index++){
+        assert.equal(node('content').innerHTML.match(/<img /g).length,24)
+        assert.equal(node('companyList').innerHTML.match(/<img /g).length,42)
+        for(let index=0;index<42;index++){
             run('openCase('+index+')')
             assert.ok(node('topic').innerHTML.includes(run('companyLogos[selectedCase.company]')))
         }
@@ -183,4 +183,29 @@ test('release · browser script versions match the deployed files',()=>{
         const version=crypto.createHash('sha256').update(filesystem.readFileSync(path.join(root,asset))).digest('hex').slice(0,12)
         assert.ok(scripts.includes(asset+'?v='+version))
     }
+})
+
+test('integration · review choice updates sum, average and count',function(){
+    const {run,node} = application()
+    run('openCase(9)')
+    for(const rating of [1,2,3,4,5]){
+        run('selectRating('+rating+');jump(3)')
+        assert.ok(node('scene').innerHTML.includes(((36+rating)/10).toFixed(1)+' ★'))
+    }
+})
+test('unit · every case has three source descriptions',function(){
+    const {run} = application()
+    assert.equal(run('caseBriefs.length === caseData.length && caseBriefs.every(brief => brief.split("|").length === 3 && brief.split("|").every(text => text.length > 10))'),true)
+})
+test('integration · direct links and navigation within employers',function(){
+    const {run} = application()
+    run('openDirectLink("https://example.org/?company=ElevenLabs")')
+    assert.equal(run('employer'),'ElevenLabs')
+    run('openDirectLink("https://example.org/?case=23")')
+    for(const index of [24,25,26,23]){
+        run('nextCompanyCase()')
+        assert.equal(run('selectedCase.index'),index)
+    }
+    run('openDirectLink("https://example.org/?case=999")')
+    assert.equal(run('selectedCase.index'),23)
 })

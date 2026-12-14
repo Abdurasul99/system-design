@@ -21,3 +21,8 @@ These marks identify the companies discussed in the learning materials. All trad
 - [JPMorgan Chase](https://github.com/simple-icons/simple-icons/blob/develop/icons/chase.svg)
 - [Revolut](https://github.com/simple-icons/simple-icons/blob/develop/icons/revolut.svg)
 - [Visa](https://github.com/gilbarbara/logos/blob/main/logos/visa.svg)
+- [ElevenLabs](https://github.com/simple-icons/simple-icons/blob/develop/icons/elevenlabs.svg)
+- [Wise](https://github.com/simple-icons/simple-icons/blob/develop/icons/wise.svg)
+- [PhonePe](https://github.com/simple-icons/simple-icons/blob/develop/icons/phonepe.svg)
+- [Razorpay](https://github.com/simple-icons/simple-icons/blob/develop/icons/razorpay.svg)
+- [Coinbase](https://github.com/simple-icons/simple-icons/blob/develop/icons/coinbase.svg)

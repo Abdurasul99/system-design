@@ -48,82 +48,17 @@ remember()
 function mark(){if(completed.includes(lesson))completed=completed.filter(value=>value!==lesson);else completed.push(lesson);render()}
 function pause(){clearTimeout(timer);timer=null}
 function jump(index){if(!Number.isInteger(index)||index<0||index>3)return;pause();step=index;draw()}
-function play(){if(timer){pause();document.querySelector('#scene svg').pauseAnimations();controls();return}
+function play(){if(timer){pause();element('scene').className='frozen';controls();return}
 if(step===3)step=0
 advance()}
-function advance(){timer=setTimeout(()=>{if(step===3){pause();document.querySelector("#scene svg").pauseAnimations();controls();return}step++;advance()},7000/speed);draw()}
+function advance(){timer=setTimeout(()=>{if(step===3){pause();element('scene').className='frozen';controls();return}step++;advance()},7000/speed);draw()}
 function changeSpeed(){speed=speed===1?1.5:speed===1.5?2:1;if(timer){pause();advance()}else draw()}
 function controls(){
 document.querySelector('.controls').innerHTML='<button class="primary" onclick="play()">'+icon(timer?18:17)+translate(timer?'Пауза|Pause|일시 정지':step===3?'Повторить|Replay|다시 보기':'Запустить|Play|재생')+'</button>'+[-1,1].map(direction=>'<button class="square" aria-label="'+translate(direction===1?'Далее|Next|다음':'Назад|Previous|이전')+'" onclick="jump('+(step+direction)+')" '+(step+direction<0||step+direction>3?'disabled':'')+'>'+icon(direction===1?20:19)+'</button>').join('')+'<div class="track">'+[0,1,2,3].map(index=>'<button title="'+title(index)+'" class="'+(index<=step?'past':'')+'" onclick="jump('+index+')"></button>').join('')+'</div><span class="small">'+translate('Шаг|Step|단계')+' '+(step+1)+' / 4</span><button class="square" onclick="changeSpeed()">'+speed+'×</button>'
 }
-function block(width,height,offset,colors){
-let depth=width*.42
-return `<g transform="translate(0 ${offset})"><path fill="${colors[2]}" d="M0 0 L${width} ${-depth}v${height}L0 ${height}Z"/><path fill="${colors[1]}" d="M0 0 L${-width} ${-depth}v${height}L0 ${height}Z"/><path fill="${colors[0]}" d="M0 0 L${-width} ${-depth} 0 ${-2*depth} ${width} ${-depth}Z"/></g>`
-}
-function artwork(name,index){
-const blue=['#85baff','#417fff','#204ec7'],purple=['#c3adff','#9265ed','#643fd0'],mint=['#8af1e0','#28cbb3','#0c9d97']
-let graphic=block(66,9,30,['#f9fcff','#c7d9f9','#b3cbf2'])+block(63,4,24,['#edf4ff','#e3edff','#cadcff'])
-if(/GPU|LLM|Model|Ranker/.test(name)){
-graphic+=block(43,13,-4,purple)
-graphic+='<rect x="-44" y="-76" rx="8" width="88" height="68" fill="#2e397d" stroke="#8189e5" stroke-width="3"/>'
-for(let slot=0;slot<8;slot++){
-let color='#899acb'
-if(selectedCase?.index===4){
-if(step===2)color=['#59dac6','#7ccaff','#fec674','#dbacff'][slot%4]
-if(step===3)color='#51ead4'
-}else if(step>0)color='#65e4c7'
-graphic+='<rect x="'+(-36+19*(slot%4))+'" y="'+(-67+Math.floor(slot/4)*26)+'" width="15" height="22" rx="3" fill="'+color+'"/>'
-}
-}else if(/Queue|Buffer/.test(name)){
-for(let layer=0;layer<3;layer++){
-graphic+=block(42,12,-layer*21-7,layer===2?purple:mint)
-for(let dot=0;dot<3;dot++)graphic+='<circle cx="'+(-32+10*dot)+'" cy="'+(-layer*21-14+dot*4)+'" r="2.4" fill="#fff"/>'
-}
-}else if(/PostgreSQL|Stock|Log$|Storage|Ledger|Redis|Heap|Origin|Replica|Primary|Events|WAL|January|February|Version|Orders|Products|items/.test(name)){
-let shade=name==='Redis'?'#de5054':'#0e998f'
-for(let level=0;level<3;level++){graphic+=`<g transform="translate(0 ${-level*22})"><path fill="url(#cylinder)" stroke="${shade}" d="M-38 -25v21a38 15 0 0 0 76 0v-21Z"/><ellipse cy="-25" rx="38" ry="15" fill="#95f0de" stroke="${shade}"/><ellipse cy="-25" rx="29" ry="10" fill="none" stroke="white" opacity=".7"/><circle cx="21" cy="-4" r="2.5" fill="white"/></g>`}
-}else if(/Mobile|Client|Buyer|Wallet|Alice|Bob|Player|Customer|Reader|Writer|Device|Vehicle|Query/.test(name)){
-graphic+=`<g transform="matrix(1 .29 0 1 -2 -5)"><rect x="-25" y="-83" width="56" height="94" rx="9" fill="#15389c"/><rect x="-29" y="-81" width="56" height="94" rx="9" fill="#3378ff" stroke="#1b53d8"/><rect x="-24" y="-76" width="46" height="83" rx="6" fill="#ecf6ff"/><rect x="-10" y="-74" width="17" height="4" rx="2" fill="#254db1"/><rect x="-19" y="-60" width="36" height="22" rx="4" fill="#4382fa"/><path stroke="#99bffd" stroke-width="4" stroke-linecap="round" d="M-16 -28h27m-27 10h17m-17 10h24"/><path d="M-13 -49h13m-13 5h7" stroke="white" stroke-width="2"/></g>`
-}else if(/Router|Gateway|Broker|Balancer|B-tree|CDN|Planner|Seoul|Tokyo/.test(name)){
-for(let level=0;level<3;level++)graphic+=block(44,17,-level*23-3,blue)+`<g transform="translate(0 ${-level*23}) skewY(23)"><rect x="-37" y="3" width="18" height="3" rx="1" fill="#d9eeff"/><circle cx="-9" cy="4" r="2" fill="#8effee"/></g>`
-}else{
-graphic+=block(43,52,-39,purple)+'<path d="M-27 -60l27 -11 27 11 -27 11Z" fill="#ede5ff"/><path d="M-17 -60l17 -7 17 7 -17 7Z" fill="#8756f4"/><g transform="skewY(23)" stroke="white" stroke-width="3" fill="none" stroke-linejoin="round"><path d="M-28 -22l-7 8 7 8m14-16 7 8-7 8m-4-19-6 22"/></g>'
-}
-return graphic
-}
 function draw(){
-const compact=innerWidth<=560
-const points=compact?[[100,130],[360,130],[360,357],[100,357]]:[[105,184],[335,139],[565,184],[795,139]]
-const names=current()[2][0].split(',')
-let [route,...message]=stage(step)[0].split(' ')
-let sequence=route.split('>').map(Number)
-let start=sequence[0],finish=sequence[sequence.length-1]
-function line(first,second){
-let [left,top]=points[first],[right,bottom]=points[second]
-let detour=Math.abs(first-second)>1
-if(compact&&detour)return 'M'+left+' '+top+' L230 235 L'+right+' '+bottom
-if(detour)return 'M'+left+' '+top+' Q'+((left+right)/2)+' '+(top>bottom?320:15)+' '+right+' '+bottom
-return 'M'+left+' '+top+' L'+right+' '+bottom
-}
-let edges=new Map()
-for(let index=0;index<4;index++){
-let order=stage(index)[0].split(' ')[0].split('>').map(Number)
-order.slice(1).forEach((end,position)=>{let begin=order[position];let key=[begin,end].sort().join();if(!edges.has(key)||index===step)edges.set(key,[line(begin,end),index===step])})
-}
-let routePath=sequence.slice(1).map((end,position)=>line(sequence[position],end)).join(' ')
-let picture=`<svg viewBox="0 0 ${compact?'460 445':'900 290'}" role="img" aria-label="${title(step)}"><defs><linearGradient id="cylinder"><stop stop-color="#14b7a0"/><stop offset=".35" stop-color="#46d8be"/><stop offset="1" stop-color="#05998f"/></linearGradient><filter id="shadow" x="-50%" width="200%" y="-50%" height="220%"><feGaussianBlur stdDeviation="7"/></filter></defs>`
-for(let [path,active] of edges.values())picture+=`<path d="${path}" stroke="${active?'#3267fc':'#99b1d7'}" stroke-width="${active?3:2}" stroke-dasharray="${active?'7 5':'5 5'}" fill="none"/>`
-points.forEach(([horizontal,vertical],index)=>{
-let linked=sequence.includes(index)
-let target=[0,1,2,3].find(position=>stage(position)[0].split(' ')[0].split('>').at(-1)===String(index))??0
-picture+=`<g class="node" transform="translate(${horizontal} ${vertical})" onclick="jump(${target??0})"><ellipse cy="26" rx="60" ry="18" fill="#4262a7" opacity=".24" filter="url(#shadow)"/>${linked?'<ellipse cy="5" rx="78" ry="42" fill="#377bff0d" stroke="#7ca5ff" stroke-width="1.5"/>':''}${artwork(names[index],index)}<text text-anchor="middle" y="70" fill="${linked?'#214fc1':'#334461'}" font-size="${compact?18:17}" font-weight="650">${names[index]}</text></g>`
-})
-let caption=message.join(' ').replaceAll('<','&lt;')
-let center=compact?230:450,top=compact?226:24
-let width=Math.max(118,caption.length*9+34)
-picture+=`<g transform="translate(${center} ${top})"><rect x="${-width/2}" y="-15" width="${width}" height="31" rx="9" fill="#e6efff" stroke="#bcd1ff"/><text y="5" text-anchor="middle" fill="#2459d8" font-family="monospace" font-weight="600" font-size="15">${caption}</text></g><g><circle r="13" fill="#2768ff" opacity=".18"/><circle r="7" fill="#2864ff" stroke="white" stroke-width="2.5"/><animateMotion path="${routePath}" dur="${Math.max(2,(sequence.length-1)*1.32)/speed}s" repeatCount="${timer?'indefinite':'2'}" fill="freeze"/></g></svg>`
-element('scene').innerHTML=picture
-if(window.matchMedia('(prefers-reduced-motion: reduce)').matches&&!timer)document.querySelector('#scene svg').pauseAnimations()
+element('scene').className=''
+element('scene').innerHTML=buildScene()
 controls()
 let explanation=translate(current()[4+step*2])
 let headline=title(step)
@@ -152,5 +87,21 @@ element('result').innerHTML=['Мощность/с|Capacity/s|초당 용량','О�
 }
 function checkAnswer(index){let quiz=tests[lesson];element('feedback').textContent=translate(index===quiz[2]?'Верно. |Correct. |정답입니다. ':'Попробуй ещё раз. |Try again. |다시 시도하세요. ')+translate(quiz[3])}
 element('searchbox').insertAdjacentHTML('afterbegin',icon(5))
-window.addEventListener('resize',()=>{if(element('scene'))draw()})
+
 render()
+
+function openDirectLink(address){
+    const parameters = new URL(address).searchParams
+    const requestedCase = parameters.get('case')
+    const requestedCompany = parameters.get('company')
+    if(requestedCase !== null && /^[0-9]+$/.test(requestedCase) && caseData[Number(requestedCase)]){
+        employer = caseData[Number(requestedCase)].company
+        openCase(Number(requestedCase))
+    }else if(requestedCompany === 'all' || employers.includes(requestedCompany)){
+        employer = requestedCompany === 'all' ? '' : requestedCompany
+        showCompanies()
+    }
+}
+if(typeof location !== 'undefined'){
+    openDirectLink(location.href)
+}
