@@ -5,7 +5,8 @@ const path=require('node:path')
 const virtualMachine=require('node:vm')
 const root=filesystem.existsSync(path.join(__dirname,'../dist/index.html'))?path.join(__dirname,'../dist'):path.join(__dirname,'..')
 const markup=filesystem.readFileSync(path.join(root,'index.html'),'utf8')
-const assets=Array.from(markup.matchAll(/<script src="([^"]+)"/g),match=>match[1])
+const scripts=Array.from(markup.matchAll(/<script src="([^"]+)"/g),match=>match[1])
+const assets=scripts.map(reference=>reference.split('?')[0])
 const source=assets.map(filename=>filesystem.readFileSync(path.join(root,filename),'utf8')).join('\n')
 function application(initial='{}'){
     const elements=new Map()
@@ -174,5 +175,12 @@ test('brand assets · logos appear in filters, cards, details and translated vie
             run('openCase('+index+')')
             assert.ok(node('topic').innerHTML.includes(run('companyLogos[selectedCase.company]')))
         }
+    }
+})
+test('release · browser script versions match the deployed files',()=>{
+    const crypto=require('node:crypto')
+    for(const asset of assets){
+        const version=crypto.createHash('sha256').update(filesystem.readFileSync(path.join(root,asset))).digest('hex').slice(0,12)
+        assert.ok(scripts.includes(asset+'?v='+version))
     }
 })
