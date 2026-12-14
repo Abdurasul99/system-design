@@ -140,6 +140,26 @@ let [header,question,...steps]=block.trim().split('\n')
 let [company,date,category,related,nodes]=header.split(';')
 return {company,date,category,related:Number(related),nodes,question,steps,index}
 })
+const employers=Array.from(new Set(caseData.map(record=>record.company)))
+const brandColors=['#215cb9','#1359d2','#995000','#12574f','#974432','#414ac8','#37690b','#5341b7','#9b3824','#b03121','#ae1632','#205d92','#005d93','#b73924','#252a36','#175996','#44352e','#23233f','#233575']
+let employer=''
+function badge(name){
+let position=employers.indexOf(name)
+let color=brandColors[position]||'#354979'
+let initials=['G','M','A','O','An','DM','N','S','DD','DB','N','MS','in','OR','B','P','JP','R','V'][position]||name[0]
+return '<span class="monogram" style="background:'+color+'">'+initials+'</span>'
+}
+function selectEmployer(index){
+employer=employers[index]||''
+keyword=''
+if(filter==='Directory')filter='All'
+companiesView()
+}
+function labels(){
+let pool=filter==='Directory'?[]:employers.filter(name=>caseData.some(record=>record.company===name&&(filter==='All'||filter===record.category)))
+if(!pool.length)return ''
+return '<div class="employers"><button aria-pressed="'+(!employer)+'" onclick="selectEmployer(-1)">'+translate('Все компании|All companies|전체 기업')+'</button>'+pool.map(name=>'<button aria-pressed="'+(name===employer)+'" onclick="selectEmployer('+employers.indexOf(name)+')">'+badge(name)+name+' <small>'+caseData.filter(record=>record.company===name&&(filter==='All'||filter===record.category)).length+'</small></button>').join('')+'</div>'
+}
 let selectedCase=null, companyMode=false, filter='All', keyword=''
 const caseGroups={All:'Все|All|전체',AI:'AI',Fintech:'Финтех|Fintech|핀테크',Infrastructure:'Инфраструктура|Infrastructure|인프라',Social:'Соцсети|Social|소셜',Commerce:'Торговля|Commerce|커머스',Media:'Медиа|Media|미디어',Directory:'Fortune 500'}
 function caseSection(){
@@ -163,7 +183,7 @@ let content=element('content')
 document.querySelector('footer').innerHTML=''
 if(!selectedCase){
 element('summary').textContent=translate('23 задачи из открытых публикаций. Даты относятся к источникам. Последнее фактическое появление вопроса неизвестно. Решения и числовые допущения учебные.|23 problems from public reports. Dates refer to sources. Most recent actual use is unknown. Solutions and numerical assumptions are illustrative.|공개 자료의 사례 23개입니다. 날짜는 출처 기준이며 실제 마지막 출제일은 알 수 없습니다. 풀이와 수치 가정은 학습용입니다.')
-content.innerHTML='<div class="row filters">'+Object.keys(caseGroups).map(key=>'<button class="'+(filter===key?'primary':'secondary')+'" onclick="filter=\''+key+'\';keyword=\'\';companiesView()">'+translate(caseGroups[key])+'</button>').join('')+'</div><label class="lookup">'+icon(5)+'<input id="companyQuery" type="search" placeholder="'+translate('Найти компанию или задачу|Find a company or problem|기업 또는 문제 찾기')+'" oninput="keyword=this.value;companyList()"></label><div id="companyList"></div>'
+content.innerHTML='<div class="row filters">'+Object.keys(caseGroups).map(key=>'<button class="'+(filter===key?'primary':'secondary')+'" onclick="filter=\''+key+'\';employer=\'\';keyword=\'\';companiesView()">'+translate(caseGroups[key])+'</button>').join('')+'</div>'+labels()+'<label class="lookup">'+icon(5)+'<input id="companyQuery" type="search" placeholder="'+translate('Найти компанию или задачу|Find a company or problem|기업 또는 문제 찾기')+'" oninput="keyword=this.value;companyList()"></label><div id="companyList"></div>'
 element('companyQuery').value=keyword
 companyList()
 return
@@ -181,9 +201,9 @@ return (month?translate('По рассказу|Reported|후기 기준')+' '+mont
 function safe(value){return value.replaceAll('&','&amp;').replaceAll('<','&lt;')}
 function companyList(){
 let query=keyword.toLowerCase().trim()
-let cases=caseData.filter(record=>(filter==='All'||filter===record.category)&&(record.company+' '+record.question).toLowerCase().includes(query)).sort((first,second)=>second.date.localeCompare(first.date))
-let output=cases.map(record=>'<button class="case" onclick="openCase('+record.index+')"><b>'+record.company+' · '+translate(caseGroups[record.category])+'</b><strong>'+translate(record.question)+'</strong><span>'+stamp(record)+'</span></button>').join('')
-if(filter==='Directory'||(filter==='All'&&query)){
+let cases=caseData.filter(record=>(!employer||record.company===employer)&&(filter==='All'||filter===record.category)&&(record.company+' '+record.question).toLowerCase().includes(query)).sort((first,second)=>second.date.localeCompare(first.date))
+let output=cases.map(record=>'<button class="case" onclick="openCase('+record.index+')"><b>'+badge(record.company)+record.company+' · '+translate(caseGroups[record.category])+'</b><strong>'+translate(record.question)+'</strong><span>'+stamp(record)+'</span></button>').join('')
+if(filter==='Directory'||(filter==='All'&&query&&!employer)){
 let matches=directory.filter(entry=>entry.join(' ').toLowerCase().includes(query))
 output+='<div class="wide"><h2>Fortune 500 · USA · 2026</h2><p>'+translate('Учебные рекомендации по отраслям. Факт появления этих задач в компании не установлен.|Sector-based study recommendations. No claim these problems were asked by each company.|업종별 추천 학습입니다. 해당 기업의 실제 출제 여부는 확인되지 않았습니다.')+' <a target="_blank" rel="noopener" href="https://www.bestfirms.org/fortune-500-companies-list/">'+translate('Источник списка|List source|목록 출처')+'</a> · '+matches.length+' / 500</p></div>'
 output+=matches.map(([name,sector])=>{

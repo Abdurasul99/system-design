@@ -135,3 +135,18 @@ test('unit · no missing local assets or embedded remote scripts',()=>{
         assert.ok(filesystem.statSync(path.join(root,asset)).size>0)
     }
 })
+test('integration · employer labels, counters and language switching',()=>{
+    const {run,node}=application()
+    run('showCompanies()')
+    assert.equal(run('employers.length'),19)
+    for(let index=0;index<19;index++){
+        run('selectEmployer('+index+')')
+        const count=run('caseData.filter(record=>record.company===employer).length')
+        assert.equal(node('companyList').innerHTML.match(/class="case"/g).length,count)
+    }
+    run('selectEmployer(3);language=2;render()')
+    assert.equal(run('employer'),'OpenAI')
+    assert.equal(node('companyList').innerHTML.match(/class="case"/g).length,2)
+    run('selectEmployer(-1)')
+    assert.equal(node('companyList').innerHTML.match(/class="case"/g).length,23)
+})
