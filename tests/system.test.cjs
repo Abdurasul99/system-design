@@ -129,7 +129,7 @@ test('integration · GPU allocation follows each phase',()=>{
     assert.match(node('extra').innerHTML,/1 общий/)
 })
 test('unit · no missing local assets or embedded remote scripts',()=>{
-    assert.equal(assets.length,5)
+    assert.equal(assets.length,6)
     for(const asset of assets){
         assert.match(asset,/^[a-z]+\.js$/)
         assert.ok(filesystem.statSync(path.join(root,asset)).size>0)
@@ -149,4 +149,30 @@ test('integration · employer labels, counters and language switching',()=>{
     assert.equal(node('companyList').innerHTML.match(/class="case"/g).length,2)
     run('selectEmployer(-1)')
     assert.equal(node('companyList').innerHTML.match(/class="case"/g).length,23)
+})
+test('brand assets · each employer has a distinct local SVG and accessible name',()=>{
+    const {run}=application()
+    const names=Array.from(run('employers'))
+    assert.equal(run('new Set(Object.values(companyLogos)).size'),names.length)
+    for(const name of names){
+        const label=run('badge('+JSON.stringify(name)+')')
+        assert.ok(label.includes(name))
+        const data=label.match(/src="data:image\/svg\+xml;base64,([^"]+)"/)
+        assert.ok(data)
+        const graphic=Buffer.from(data[1],'base64').toString('utf8')
+        assert.match(graphic,/<svg .*viewBox=/)
+        assert.doesNotMatch(graphic,/<script|<foreignObject|href="https?:|onload=|onerror=/i)
+    }
+})
+test('brand assets · logos appear in filters, cards, details and translated views',()=>{
+    const {run,node}=application()
+    for(const language of [0,1,2]){
+        run('language='+language+';showCompanies()')
+        assert.equal(node('content').innerHTML.match(/<img /g).length,19)
+        assert.equal(node('companyList').innerHTML.match(/<img /g).length,23)
+        for(let index=0;index<23;index++){
+            run('openCase('+index+')')
+            assert.ok(node('topic').innerHTML.includes(run('companyLogos[selectedCase.company]')))
+        }
+    }
 })
