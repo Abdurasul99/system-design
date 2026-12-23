@@ -255,7 +255,8 @@ function Install({ outdated }: { outdated: boolean }) {
         <li><a className="button primary" href="extension.zip" download>{t('Скачать расширение|Download the extension|확장 프로그램 받기')}</a> {t('и распаковать архив.|and unpack the archive.|후 압축을 푸세요.')}</li>
         <li>{t('Открыть в Chrome адрес|Open this address in Chrome:|Chrome에서 다음 주소를 여세요:')} <code>chrome://extensions</code></li>
         <li>{t('Включить справа вверху «Режим разработчика».|Turn on “Developer mode” in the top right corner.|오른쪽 위 “개발자 모드”를 켜세요.')}</li>
-        <li>{t('Нажать «Загрузить распакованное расширение» и выбрать папку из архива.|Press “Load unpacked” and choose the unpacked folder.|“압축해제된 확장 프로그램 로드”를 눌러 압축을 푼 폴더를 선택하세요.')}</li>
+        <li>{t('Нажать «Загрузить распакованное расширение», открыть распакованную папку и выбрать в ней папку|Press “Load unpacked”, open the unpacked folder and choose the folder inside it:|“압축해제된 확장 프로그램 로드”를 누르고 압축을 푼 폴더 안에서 다음 폴더를 선택하세요:')} <code>job-applications</code>
+          <p className="muted">{t('Chrome пишет «Manifest file is missing»? Значит, выбрана внешняя папка, зайди на один уровень глубже.|Does Chrome say “Manifest file is missing”? Then the outer folder was chosen: go one level deeper.|“Manifest file is missing” 오류가 나오면 바깥 폴더를 선택한 것입니다. 한 단계 안쪽 폴더를 선택하세요.')}</p></li>
         <li>{t('Эта страница обновится сама. Если нет:|This page reloads by itself. If it does not:|이 페이지는 저절로 새로고침됩니다. 그렇지 않으면')} <button className="link" onClick={() => location.reload()}>{t('обновить|reload it|새로고침')}</button></li>
       </ol>
     </div>

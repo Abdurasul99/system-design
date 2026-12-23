@@ -49,7 +49,7 @@ test('one step: after the upload the suitable vacancies are on the screen', asyn
   await page.locator('.install').waitFor()
   assert.deepEqual(await page.locator('.ready-steps li').evaluateAll(steps => steps.map(step => step.className)), ['done', 'done', 'now', ''])
   // The switch can be turned on before the extension is there, and it stays on.
-  assert.match(await auto.innerText(), /Остался 1 шаг[\s\S]+Скачать расширение/)
+  assert.match(await auto.innerText(), /Остался 1 шаг[\s\S]+Скачать расширение[\s\S]+выбрать в ней папку job-applications/)
   await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/jobs/applicant')), auto.getByLabel(/Отправлять без меня/).check()])
   await page.reload()
   await page.locator('.install').waitFor()
