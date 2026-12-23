@@ -4,10 +4,10 @@ import { strToU8, zipSync } from 'fflate'
 import { knownAnswer, learnKey, toLearn, type Person } from '../../src/server/jobs/answers.ts'
 import { kindOf, readCv } from '../../src/server/jobs/cv.ts'
 import {
-  contactsIn, countriesIn, DEFAULT_WISHES, EMPTY_FACTS, fitOf, isFaang, isHidden, limitsIn, matchAll, missingFacts, monthsOfWork, plainText, profileIn, roleOf, skillsIn, withoutContacts, yearsIn,
+  contactsIn, countriesIn, DEFAULT_WISHES, EMPTY_CONTACTS, EMPTY_FACTS, fitOf, isFaang, isNamed, isHidden, limitsIn, matchAll, missingFacts, monthsOfWork, plainText, profileIn, roleOf, skillsIn, withoutContacts, yearsIn,
   type FormField, type Vacancy,
 } from '../../src/shared/jobs.ts'
-import { CV } from '../jobs.ts'
+import { CV, PDF } from '../jobs.ts'
 
 const NOW = new Date('2026-12-23')
 const contacts = contactsIn(CV), profile = profileIn(CV, NOW)
@@ -100,14 +100,31 @@ test('the AI never sees who the person is', () => {
   const clean = withoutContacts(`${CV}\nAddress: 12 Example street\nDate of birth: 1999-01-01\nKarimov Aziz, t.me/azizk, www.azizk.dev`, contacts)
   assert.doesNotMatch(clean, /aziz|karimov|1234-5678|example\.com|Example street|1999-01-01|Seoul/i)
   assert.match(clean, /Example Mobility[\s\S]+Node\.js/)
+  // A name that was not recognised stands above the first heading, and lines in other languages count too.
+  assert.doesNotMatch(withoutContacts('홍길동\nГон Гиль Дон\nBackend Developer\n경력\nA사\n주소: 서울시 강남구\nАдрес: Сеул, Каннам', EMPTY_CONTACTS), /홍길동|Гиль|강남|Каннам/)
+  assert.doesNotMatch(withoutContacts('John Smith\njust a text without headings', EMPTY_CONTACTS), /John/)
+  assert.ok(!isNamed({ ...contacts, lastName: ' ' }))
+})
+
+test('a CV made to keep the server busy is read in a moment', async () => {
+  const xml = (text: string) => zipSync({ 'word/document.xml': strToU8(text) })
+  const long = (part: string, size = 2_900_000) => part.repeat(Math.ceil(size / part.length))
+  for (const part of ['<', '<a', ' ', '1 ', 'a', 'jan', 'jan ', '2020 ', '2020-', 'a@', 'a.', 'a-', '+1 ', '(1', 'A ', 'http://', 'github.com/', '\n ', '\t', 'Seoul, ', '1'.padEnd(5000), 'address ', '年', 'years of ']) {
+    for (const [kind, file] of [['txt', strToU8(long(part) + 'x')], ['docx', xml(long(part, 4_900_000) + 'x')]] as const) {
+      const started = performance.now(), text = await readCv(file, kind)
+      const found = contactsIn(text)
+      profileIn(text, NOW); withoutContacts(text, { ...found, firstName: 'Aziz', lastName: 'Karimov' })
+      const took = performance.now() - started
+      assert.ok(took < 1500, `${JSON.stringify(part.slice(0, 12))} as ${kind}: ${Math.round(took)} ms`)
+    }
+  }
 })
 
 test('files: PDF, DOCX and TXT by their content, not by their name', async () => {
   const docx = zipSync({ 'word/document.xml': strToU8('<w:document><w:p><w:r><w:t>AZIZ</w:t></w:r><w:r><w:tab/><w:t>R&amp;D</w:t></w:r></w:p><w:p><w:t>Node.js</w:t></w:p></w:document>'), 'word/_rels/document.xml.rels': strToU8('<Relationship Target="https://github.com/azizk"/><Relationship Target="styles.xml"/>') })
   assert.equal(kindOf(docx, 'CV.docx'), 'docx')
   assert.equal(await readCv(docx, 'docx'), 'AZIZ\tR&D\nNode.js\n\nhttps://github.com/azizk')
-  const stream = 'BT /F1 12 Tf 72 700 Td (Backend Developer) Tj 0 -20 Td (Node.js, PostgreSQL) Tj ET'
-  const pdf = strToU8(`%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length ${stream.length}>>stream\n${stream}\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF`)
+  const pdf = strToU8(PDF)
   assert.equal(kindOf(pdf, 'whatever.txt'), 'pdf')
   assert.equal(await readCv(pdf, 'pdf'), 'Backend Developer\nNode.js, PostgreSQL')
   assert.equal(kindOf(strToU8('MZ program'), 'CV.pdf'), null)

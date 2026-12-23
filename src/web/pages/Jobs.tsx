@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type DragEvent, type ReactNode } from 'react'
-import { APPLICATION_STATUSES, COUNTRY_NAMES, missingFacts, REGIONS, ROLES, SKILLS, type Applicant, type Application, type ApplicationStatus, type JobsState, type Match, type Region, type Role } from '../../shared/jobs.ts'
+import { APPLICATION_STATUSES, COUNTRY_NAMES, isNamed, missingFacts, REGIONS, ROLES, SKILLS, type Applicant, type Application, type ApplicationStatus, type JobsState, type Match, type Region, type Role } from '../../shared/jobs.ts'
 import { api, ApiError, errorCode } from '../api.ts'
 import { formatDate, Icon, Logo, Notice, Strip } from '../components/ui.tsx'
 import { useT } from '../i18n.tsx'
@@ -52,10 +52,10 @@ export function Jobs({ tab = '' }: { tab?: string | undefined }) {
   const upload = async (file: File) => {
     if (!await send(file)) return false
     // The vacancies are already on the screen; the job and the university are read from the CV meanwhile.
-    setReading(true)
-    void api<JobsState>('POST', '/jobs/cv/facts').then(setState, () => {}).finally(() => setReading(false))
+    readFacts()
     return true
   }
+  const readFacts = () => { setReading(true); void api<JobsState>('POST', '/jobs/cv/facts').then(setState, () => {}).finally(() => setReading(false)) }
   const send = (file: File) => run(async () => {
     if (file.size > CV_LIMIT) throw new ApiError('cv_large')
     return api<JobsState>('PUT', '/jobs/cv', { name: file.name, data: await toBase64(file) })
@@ -79,7 +79,7 @@ export function Jobs({ tab = '' }: { tab?: string | undefined }) {
       <Strip className="tabs job-tabs" label={t('Разделы|Sections|섹션')}>{TABS.map(([id, label]) => <a key={id} href={`#/jobs${id && `/${id}`}`} aria-current={id === active ? 'page' : undefined}>{t(label)}{id === 'applications' && <span className="muted"> {applications.filter(entry => entry.status !== 'skipped').length}</span>}</a>)}</Strip>
       {active === '' && <Vacancies state={state} applicant={applicant} run={run} />}
       {active === 'applications' && <Applications list={applications} run={run} />}
-      {active === 'profile' && <Details key={applicant.updatedAt} applicant={applicant} reading={reading} run={run} onFile={upload} />}
+      {active === 'profile' && <Details key={applicant.updatedAt} applicant={applicant} reading={reading} run={run} onFile={upload} onNamed={readFacts} />}
     </>
   )
 }
@@ -328,7 +328,7 @@ function Several({ label, add, values, all, nameOf = value => value, onChange }:
     </fieldset>
   )
 }
-function Details({ applicant, reading, run, onFile }: { applicant: Applicant; reading: boolean; run: Run; onFile: (file: File) => Promise<boolean> }) {
+function Details({ applicant, reading, run, onFile, onNamed }: { applicant: Applicant; reading: boolean; run: Run; onFile: (file: File) => Promise<boolean>; onNamed: () => void }) {
   const { t, lang } = useT()
   const [draft, setDraft] = useState(applicant)
   const [asking, setAsking] = useState(false)
@@ -359,7 +359,8 @@ function Details({ applicant, reading, run, onFile }: { applicant: Applicant; re
         // The browser shows which field is wrong and why.
         const right = event.currentTarget.reportValidity()
         setInvalid(!right)
-        if (right) void run(() => save(draft, {}))
+        // The CV is read only after the name is known, because the name has to be taken out of it first.
+        if (right) void run(() => save(draft, {})).then(done => { if (done && !isNamed(applicant.contacts) && isNamed(draft.contacts)) onNamed() })
       }}>
         <section><h2>{t('Контакты|Contacts|연락처')}</h2><div className="form">
           {contact('firstName', 'Имя латиницей|First name|이름 (영문)', 'text', 'given-name')}{contact('lastName', 'Фамилия латиницей|Last name|성 (영문)', 'text', 'family-name')}{contact('email', 'Почта|E-mail|이메일', 'email', 'email')}{contact('phone', 'Телефон с кодом страны|Phone with country code|전화번호 (국가 번호 포함)', 'tel', 'tel')}

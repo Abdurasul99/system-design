@@ -105,6 +105,15 @@ test('answers: facts first, the AI only for open questions and without contacts'
   assert.doesNotMatch(JSON.stringify(requests), /First Name|I certify/)
 })
 
+test('the AI does not get a CV whose owner has no name yet', async t => {
+  const { call, json, requests, state } = await ready(t)
+  await call('PUT', '/api/jobs/applicant', { ...about(state.applicant!), contacts: { ...state.applicant!.contacts, lastName: '' } })
+  assert.equal((await call('POST', '/api/jobs/cv/facts')).status, 409)
+  const { answers } = await json<{ answers: object }>('POST', `/api/jobs/vacancies/${state.matches[0]!.id}/answers`, { fields: [{ id: 'a', label: 'Email', type: 'text', options: [], required: true }, { id: 'b', label: 'Why us?', type: 'long', options: [], required: true }] })
+  assert.deepEqual(answers, { a: ['aziz.karimov@example.com'] })
+  assert.equal(requests.length, 0)
+})
+
 test('answers: without the AI the known part is still filled in', async t => {
   const { json, state } = await ready(t, [new Error('down')])
   const quiet = console.error; console.error = () => {}

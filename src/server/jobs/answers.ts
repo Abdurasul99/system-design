@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { COUNTRY_NAMES, countriesIn, withoutContacts, type Applicant, type FormField, type Vacancy } from '../../shared/jobs.ts'
+import { COUNTRY_NAMES, countriesIn, isNamed, withoutContacts, type Applicant, type FormField, type Vacancy } from '../../shared/jobs.ts'
 import type { Ai } from '../ai/client.ts'
 
 export type Person = Pick<Applicant, 'contacts' | 'facts' | 'profile'> & { learned: Record<string, string>; cvText: string }
@@ -147,7 +147,7 @@ export async function answerForm(ai: Ai, fields: FormField[], person: Person, va
     else if (learned?.length && !PROMISE.test(field.label) && !PRIVATE_LIFE.test(field.label)) answers[field.id] = learned
     else if (known === undefined && forAi(field)) open.push(field)
   }
-  if (!open.length || !ai.configured) return { answers, error: null }
+  if (!open.length || !ai.configured || !isNamed(person.contacts)) return { answers, error: null }
   // Without the AI the form is still mostly filled in.
   try { return { answers: { ...answers, ...await aiAnswers(ai, open, person, vacancy, signal) }, error: null } } catch (error) { return { answers, error } }
 }

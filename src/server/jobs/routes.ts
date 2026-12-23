@@ -1,6 +1,6 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import { APPLICATION_STATUSES, contactsIn, DEFAULT_WISHES, EMPTY_FACTS, FIELD_TYPES, fitOf, isHidden, missingFacts, profileIn, REGIONS, ROLES, SKILLS } from '../../shared/jobs.ts'
+import { APPLICATION_STATUSES, contactsIn, DEFAULT_WISHES, EMPTY_FACTS, FIELD_TYPES, fitOf, isHidden, isNamed, missingFacts, profileIn, REGIONS, ROLES, SKILLS } from '../../shared/jobs.ts'
 import type { Account } from '../../shared/types.ts'
 import type { Ai } from '../ai/client.ts'
 import { answerForm, factsIn, toLearn } from './answers.ts'
@@ -52,6 +52,7 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
   app.post('/api/jobs/cv/facts', async c => {
     const person = await jobs.applicant(c.var.account.id)
     if (!person) return c.json({ error: 'no_cv' }, 409)
+    if (!isNamed(person.contacts)) return c.json({ error: 'no_facts' }, 409)
     try {
       const found = await factsIn(ai.for(c.var.account), person, c.req.raw.signal)
       const { contacts, profile, facts, wishes } = person

@@ -3,6 +3,23 @@ const SITE = chrome.runtime.getManifest().host_permissions[0].replace('/*', '')
 /** The next forms are filled in while you check the current one. */
 const OPEN_AT_ONCE = 3
 
+const FORMS = /^(?:job-boards(?:\.eu)?\.(greenhouse)\.io|boards\.(greenhouse)\.io|jobs(?:\.eu)?\.(lever)\.co|jobs\.(ashbyhq)\.com)$/
+/** Which vacancy of which company an address belongs to, or null. */
+function vacancyAt(address) {
+  const url = new URL(address), system = FORMS.exec(url.hostname)?.slice(1).find(Boolean)
+  if (!system) return null
+  const [, first, second, third] = url.pathname.split('/'), ask = name => url.searchParams.get(name)
+  const [company, id] = system !== 'greenhouse' ? [first, second] : ask('token') ? [ask('for'), ask('token')] : [first, third]
+  return { system, key: company && id ? decodeURIComponent(`${company}/${id}`).toLowerCase() : null }
+}
+/** The tab may have gone elsewhere: the CV and the answers are only for the form that was opened. */
+function isItsForm(own, address) {
+  const here = vacancyAt(address), form = vacancyAt(own.vacancy.formUrl)
+  return Boolean(here?.key && here.system === form.system && here.key === form.key)
+}
+/** After sending, some companies show a page whose address no longer names the vacancy. */
+const isConfirmation = (own, address) => Boolean(own.submitted && vacancyAt(address)?.system === vacancyAt(own.vacancy.formUrl).system && /\/(confirmation|thanks)\b/.test(new URL(address).pathname))
+
 const emptyState = { running: false, lang: 'en', goal: 0, sent: 0, tabs: {}, seen: [], home: null }
 const load = async () => ({ ...emptyState, ...(await chrome.storage.session.get('state')).state })
 // Changes wait for each other: two tabs may report at the same moment.
@@ -34,9 +51,9 @@ async function openMore(state) {
   if (!state.goal) state.goal = answer.sent < answer.perDay ? answer.perDay : answer.sent + 10
   const left = state.goal - state.sent - Object.keys(state.tabs).length
   for (const vacancy of answer.vacancies.slice(0, Math.max(0, left))) {
-    if (!/^https:\/\/(job-boards(\.eu)?\.greenhouse\.io|boards\.greenhouse\.io|jobs(\.eu)?\.lever\.co|jobs\.ashbyhq\.com)\//.test(vacancy.formUrl)) { state.seen.push(vacancy.id); continue }
+    if (!vacancy.formUrl.startsWith('https://') || !vacancyAt(vacancy.formUrl)?.key) { state.seen.push(vacancy.id); continue }
     const tab = await chrome.tabs.create({ url: vacancy.formUrl, active: false })
-    state.tabs[tab.id] = { vacancy: { id: vacancy.id, company: vacancy.company, title: vacancy.title } }
+    state.tabs[tab.id] = { vacancy: { id: vacancy.id, company: vacancy.company, title: vacancy.title, formUrl: vacancy.formUrl } }
     state.seen.push(vacancy.id)
   }
 }
@@ -64,14 +81,15 @@ const handlers = {
   },
   async hello(_, sender) {
     const state = await load(), own = state.tabs[sender.tab.id]
-    return own ? { ...own, lang: state.lang, sent: state.sent, goal: state.goal } : null
+    return own && (isItsForm(own, sender.url) || isConfirmation(own, sender.url)) ? { ...own, lang: state.lang, sent: state.sent, goal: state.goal } : null
   },
   async answers({ fields }, sender) {
     const own = (await load()).tabs[sender.tab.id]
-    return own ? post(`vacancies/${own.vacancy.id}/answers`, { fields }) : null
+    return own && isItsForm(own, sender.url) ? post(`vacancies/${own.vacancy.id}/answers`, { fields }) : null
   },
   async cv(_, sender) {
-    if (!(await load()).tabs[sender.tab.id]) return null
+    const own = (await load()).tabs[sender.tab.id]
+    if (!own || !isItsForm(own, sender.url)) return null
     const response = await api('GET', 'cv')
     const bytes = new Uint8Array(await response.arrayBuffer())
     let text = ''
@@ -80,7 +98,7 @@ const handlers = {
   },
   /** You have pressed "Submit": what the form contained is kept until the company confirms it. */
   async submitting({ answers, typed }, sender) {
-    await change(state => { if (state.tabs[sender.tab.id]) state.tabs[sender.tab.id].submitted = { answers, typed, at: Date.now() } })
+    await change(state => { const own = state.tabs[sender.tab.id]; if (own && isItsForm(own, sender.url)) own.submitted = { answers, typed, at: Date.now() } })
     return {}
   },
   async sent(_, sender) {

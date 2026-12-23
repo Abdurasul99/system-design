@@ -1,17 +1,16 @@
 // Packs the built site and the API into the folder that `vercel deploy --prebuilt` uploads.
 import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { build } from 'esbuild'
+import { pathToFileURL } from 'node:url'
+import { pack } from './pack.mjs'
 
 const out = '.vercel/output'
 const api = `${out}/functions/api.func`
 rmSync(out, { recursive: true, force: true })
 mkdirSync(api, { recursive: true })
 cpSync('dist', `${out}/static`, { recursive: true })
-await build({
-  entryPoints: ['src/server/vercel.ts'], outfile: `${api}/index.mjs`, bundle: true, platform: 'node', format: 'esm', target: 'node22',
-  external: ['@electric-sql/pglite', 'pg-native'],
-  banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
-})
+await pack('src/server/vercel.ts', `${api}/index.mjs`)
+// A server that cannot even be loaded must not be published. Loading does not connect to anything.
+if (typeof (await import(pathToFileURL(`${api}/index.mjs`).href)).default !== 'function') throw new Error('The packed server has no handler.')
 writeFileSync(`${api}/.vc-config.json`, JSON.stringify({
   runtime: 'nodejs22.x', handler: 'index.mjs', launcherType: 'Nodejs', shouldAddHelpers: false, supportsResponseStreaming: true, maxDuration: 300, regions: ['fra1'],
 }))

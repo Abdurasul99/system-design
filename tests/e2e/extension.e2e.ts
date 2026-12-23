@@ -92,6 +92,11 @@ test('three forms are filled in, sent only by the person and appear in the list'
   assert.equal(await greenhouse.locator('#first_name').inputValue(), 'Aziz')
   assert.deepEqual((await api<JobsState>('GET', '')).applications, [])
 
+  // The tab goes to a form of another company: the CV and the answers are not for that one.
+  await ashby.goto('http://jobs.ashbyhq.com/other/bbbbbbbb-0000-4000-8000-000000000002/application')
+  await ashby.waitForTimeout(1500)
+  assert.deepEqual([await ashby.locator('#job-helper').count(), await ashby.locator('[name=_systemfield_name]').inputValue(), await ashby.evaluate(() => document.querySelector<HTMLInputElement>('[type=file]')!.files!.length)], [0, '', 0])
+
   // A form that was closed without sending comes back with the next start.
   await ashby.close()
   await page.bringToFront()

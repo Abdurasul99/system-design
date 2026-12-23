@@ -25,6 +25,9 @@ SKILLS
 JavaScript, TypeScript, Python, SQL, Node.js, React, PostgreSQL, Redis, Docker, AWS, Git, Kafka
 LANGUAGES
 English, Korean`
+const stream = 'BT /F1 12 Tf 72 700 Td (Backend Developer) Tj 0 -20 Td (Node.js, PostgreSQL) Tj ET'
+/** A real one-page PDF with two lines of text. */
+export const PDF = `%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length ${stream.length}>>stream\n${stream}\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF`
 /** Three companies are enough for most tests; the site itself reads several hundred. */
 export const THREE_BOARDS: typeof BOARDS = [{ source: 'greenhouse', board: 'gitlab', company: 'GitLab' }, { source: 'lever', board: 'octoenergy', company: 'Octopus Energy' }, { source: 'ashby', board: 'legora', company: 'Legora' }]
 export const base64 = (content: string | Uint8Array) => Buffer.from(content as string).toString('base64')

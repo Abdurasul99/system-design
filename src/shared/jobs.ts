@@ -220,7 +220,7 @@ export function matchAll(applicant: Pick<Applicant, 'profile' | 'facts' | 'wishe
 
 // ---- Reading a CV ----
 
-const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g
+const EMAIL = /(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}/g
 const PHONE = /(?:\+|\b00)\d[\d\s().-]{7,18}\d|\b0\d{1,2}[-.\s]\d{3,4}[-.\s]\d{4}\b|\(\d{3}\)\s?\d{3}[-.\s]\d{4}|\b\d{3}[-.]\d{3}[-.]\d{4}\b/g
 const HEADING = /^(?:[\W\d_]*)(curriculum vitae|resume|résumé|cv|profile|summary|contact\w*|about(?: me)?)\W*$/i
 const link = (text: string, site: string) => new RegExp(`(?:https?://)?(?:[a-z]{2,3}\\.)?${site}/[\\w%./-]+`, 'i').exec(text)?.[0].replace(/^(?!https?:)/, 'https://').replace(/[.,/]+$/, '') ?? ''
@@ -238,7 +238,7 @@ export function contactsIn(text: string): Contacts {
 }
 
 const MONTHS = ['jan|янв', 'feb|фев', 'mar|мар', 'apr|апр', 'may|май|мая', 'jun|июн', 'jul|июл', 'aug|авг', 'sep|сен', 'oct|окт', 'nov|ноя', 'dec|дек']
-const POINT = `(?:(?:(${MONTHS.join('|')})[\\p{L}]*\\.?,?\\s+)?((?:19|20)\\d{2})(?:\\s*[./년-]\\s*(0?[1-9]|1[0-2])(?!\\d))?|(0?[1-9]|1[0-2])\\s*[./]\\s*((?:19|20)\\d{2}))`
+const POINT = `(?:(?:(${MONTHS.join('|')})[\\p{L}]{0,12}\\.?,?\\s+)?((?:19|20)\\d{2})(?:\\s*[./년-]\\s*(0?[1-9]|1[0-2])(?!\\d))?|(0?[1-9]|1[0-2])\\s*[./]\\s*((?:19|20)\\d{2}))`
 const RANGE = new RegExp(`${POINT}월?\\s*(?:-|–|—|~|to|по|until)\\s*(?:${POINT}|(present|current|now|today|ongoing|настоящее время|н\\.\\s?в|сейчас|현재|재직))`, 'giu')
 const SECTION = /^\W*(work|professional|employment|career|опыт|경력|education|образование|학력|projects?|проекты|certificat\w*|skills|навыки|courses?|курсы|languages|awards|publications|volunteer\w*|training)\b/iu
 /** Months of paid work: study, courses and projects do not count, overlapping jobs count once. */
@@ -279,14 +279,23 @@ export function profileIn(text: string, now = new Date()): Profile {
   return { roles: [...roles], skills, years, languages: languages.length ? languages : ['English'] }
 }
 
-/** Takes everything out of a text that says who the person is. */
+/** Without a name nothing can be taken out of the CV reliably, so the AI does not get it. */
+export const isNamed = (contacts: Contacts) => Boolean(contacts.firstName.trim() && contacts.lastName.trim())
+const FIRST_PART = /^\W*(?:summary|profile|objective|about(?: me)?|о себе|обо мне|цель|자기소개|소개)\W*$/iu
+/** The part of a CV above the first heading holds only the name and the contacts. */
+function withoutHead(text: string) {
+  const lines = text.split('\n')
+  const start = lines.findIndex(line => line.trim().length < 45 && (SECTION.test(line) || FIRST_PART.test(line)))
+  return lines.slice(start >= 0 ? start : 5).join('\n')
+}
+/** Takes everything out of a CV that says who the person is. */
 export function withoutContacts(text: string, contacts: Contacts): string {
   const own = [contacts.email, contacts.phone, contacts.linkedin, contacts.github, contacts.website, `${contacts.firstName} ${contacts.lastName}`, `${contacts.lastName} ${contacts.firstName}`, contacts.firstName, ...contacts.lastName.split(/\s+/), contacts.city]
     .map(part => part.trim()).filter(part => part.length > 1).sort((a, b) => b.length - a.length)
-  let clean = text.replace(EMAIL, '[email]').replace(PHONE, '[phone]').replace(/(?:https?:\/\/|www\.)\S+|\b(?:[a-z]{2,3}\.)?(?:linkedin|github|gitlab|t|facebook|instagram)\.(?:com|me)\/\S+/gi, '[link]')
+  let clean = withoutHead(text).replace(EMAIL, '[email]').replace(PHONE, '[phone]').replace(/(?:https?:\/\/|www\.)\S+|\b(?:[a-z]{2,3}\.)?(?:linkedin|github|gitlab|t|facebook|instagram)\.(?:com|me)\/\S+/gi, '[link]')
   for (const part of own) clean = clean.replace(new RegExp(`(?<![\\p{L}\\p{N}])${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu'), '[private]')
   // The number of a house or a passport helps nobody to answer a question.
-  return clean.replace(/\b[A-Z]{1,2}\d{7,8}\b/g, '[private]').replace(/^.*\b(?:address|адрес|주소|date of birth|birth ?date|дата рождения|생년월일|passport|паспорт)\b.*$/gimu, '[private]')
+  return clean.replace(/\b[A-Z]{1,2}\d{7,8}\b/g, '[private]').replace(/^.*(?<!\p{L})(?:address|адрес|주소|date of birth|birth ?date|дата рождения|생년월일|passport|паспорт)(?!\p{L}).*$/gimu, '[private]')
 }
 
 export const EMPTY_CONTACTS: Contacts = { firstName: '', lastName: '', email: '', phone: '', city: '', country: '', linkedin: '', github: '', website: '' }
