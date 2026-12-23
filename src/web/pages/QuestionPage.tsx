@@ -7,7 +7,9 @@ import { Company, Explain, formatDate, Icon, Missing, Notice } from '../componen
 import { patternFor } from '../content/algorithms.ts'
 import { lessonFor } from '../content/catalog.ts'
 import { playbookFor } from '../content/playbooks.ts'
+import { problemFor } from '../content/problems/links.ts'
 import { CATEGORY_LABEL, useT } from '../i18n.tsx'
+import { readDraft, saveDraft } from '../progress.ts'
 import { LeetCodeLink, position, siteOf } from './Questions.tsx'
 import { LessonScene, PatternView, PlaybookView } from './Learn.tsx'
 
@@ -25,6 +27,7 @@ export function QuestionPage({ id }: { id: string }) {
   const { question, guide } = data
   const lesson = lessonFor(question)
   const playbook = playbookFor(question.category)
+  const drill = question.category === 'coding' ? problemFor(question.leetcode) : null
   const pattern = question.category === 'coding' ? patternFor(question.topics) : undefined
 
   async function act(kind: NonNullable<typeof busy>, work: () => Promise<void>) {
@@ -94,6 +97,14 @@ export function QuestionPage({ id }: { id: string }) {
 
       {step === 2 && (
         <>
+          {drill && (
+            <div className="empty action drill">
+              <span>{question.leetcode!.same
+                ? t('Эту задачу можно решить прямо здесь: редактор, Python или JavaScript и тесты.|You can solve this problem right here: an editor, Python or JavaScript, and tests.|이 문제는 여기서 바로 풀 수 있습니다. 편집기, Python 또는 JavaScript, 그리고 테스트가 있습니다.')
+                : t(`Сначала разомнись на похожей задаче: «${question.leetcode!.title}». Приём тот же.|Warm up with a similar problem first: “${question.leetcode!.title}.” The technique is the same.|먼저 비슷한 문제 "${question.leetcode!.title}"로 몸을 푸세요. 기법은 같습니다.`)}</span>
+              <a className="button primary" href={`#/practice/code/${drill}${question.leetcode!.same ? `?question=${question.id}` : ''}`}><Icon name="play" />{t('Решать с тестами|Solve with tests|테스트로 풀기')}</a>
+            </div>
+          )}
           <h2>{t('Сначала ответь сам|Answer it yourself first|먼저 직접 답하기')}</h2>
           <OwnAnswer id={id} />
           {guide
@@ -130,10 +141,9 @@ export function QuestionPage({ id }: { id: string }) {
 
 function OwnAnswer({ id }: { id: string }) {
   const { t } = useT()
-  const key = `lab-answer-${id}`
-  const [text, setText] = useState(() => localStorage.getItem(key) ?? '')
+  const [text, setText] = useState(() => readDraft(`answer-${id}`) ?? '')
   return <textarea rows={8} value={text} aria-label={t('Твой ответ|Your answer|내 답변')} placeholder={t('Напиши ход решения своими словами. Черновик сохраняется в этом браузере.|Write your reasoning in your own words. The draft stays in this browser.|풀이 과정을 자기 말로 적어보세요. 초안은 이 브라우저에 저장됩니다.')}
-    onChange={event => { setText(event.target.value); localStorage.setItem(key, event.target.value) }} />
+    onChange={event => { setText(event.target.value); saveDraft(`answer-${id}`, event.target.value) }} />
 }
 
 function Solution({ guide }: { guide: Guide }) {

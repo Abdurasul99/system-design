@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { DAY_MINUTES, localDay, planDay, type DayPlan, type Task } from '../../shared/plan.ts'
+import { isDue, type Note } from '../../shared/notes.ts'
 import type { CompanySummary, Question, Target } from '../../shared/types.ts'
 import { api, errorCode, useApi } from '../api.ts'
 import { SystemWorld } from '../components/SystemWorld.tsx'
@@ -65,6 +66,7 @@ export function Today() {
           {plan.pace.unseen > 0 && <button className="secondary" onClick={more}>{t(`Есть силы, ещё ${MORE_MINUTES} минут|I can do ${MORE_MINUTES} more minutes|${MORE_MINUTES}분 더 할 수 있어요`)}</button>}
         </div>
       )}
+      {(plan.phase === 'learn' || plan.phase === 'eve') && <Repeat />}
       {all.length > 0 && <Way plan={plan} date={interviewDate} company={company} minutes={minutes} />}
     </>
   )
@@ -117,6 +119,19 @@ function Day({ plan }: { plan: DayPlan }) {
       </ol>
       {plan.postponed > 0 && <p className="muted">{t(`Повторений отложено на другие дни: ${plan.postponed}. Сегодняшнего времени на них не хватит, и это нормально.|Reviews moved to other days: ${plan.postponed}. There is no time for them today, and that is fine.|다른 날로 옮긴 복습: ${plan.postponed}개. 오늘 다 하지 않아도 괜찮습니다.`)}</p>}
     </section>
+  )
+}
+
+/** Solved coding problems come back on their own days; they are shorter than anything in the plan. */
+function Repeat() {
+  const { t } = useT()
+  const due = useApi<Note<unknown>[]>('/notes/code').data?.filter(note => isDue(note)) ?? []
+  if (!due.length) return null
+  return (
+    <div className="empty action next-up">
+      <span>{t(`Задачи с тестами, которые пора повторить: ${due.length}|Problems with tests to review: ${due.length}|복습할 코딩 문제: ${due.length}개`)}</span>
+      <a className="button secondary" href="#/practice/code">{t('Повторить|Review|복습하기')}</a>
+    </div>
   )
 }
 

@@ -1,0 +1,50 @@
+import type { Hono } from 'hono'
+import { z } from 'zod'
+import { NOTE_KEY, NOTES, type Note, type NoteKind } from '../shared/notes.ts'
+import { nextReview } from '../shared/plan.ts'
+import type { Account } from '../shared/types.ts'
+import type { Db } from './db.ts'
+
+interface Row { key: string; body: unknown; streak: number; due_at: string | null; reviewed_at: string | null; updated_at: string }
+const toNote = (row: Row): Note<unknown> => ({ key: row.key, body: row.body, streak: row.streak, dueAt: row.due_at, reviewedAt: row.reviewed_at, updatedAt: row.updated_at })
+const COLUMNS = 'key, body, streak, due_at, reviewed_at, updated_at'
+const MOST_NOTES = 300
+/** Solving the same task twice in one evening is one repetition. */
+const SAME_SITTING_MS = 12 * 3_600_000
+
+export function noteRoutes(app: Hono<{ Variables: { account: Account } }>, { db }: { db: Db }) {
+  const kindOf = (text: string): NoteKind | null => (Object.hasOwn(NOTES, text) ? text as NoteKind : null)
+  const find = async (user: number, kind: NoteKind, key: string) => (await db.query<Row>(`SELECT ${COLUMNS} FROM notes WHERE user_id = $1 AND kind = $2 AND key = $3`, [user, kind, key]))[0]
+
+  app.get('/api/notes/:kind', async c => {
+    const kind = kindOf(c.req.param('kind'))
+    if (!kind) return c.json({ error: 'not_found' }, 404)
+    return c.json((await db.query<Row>(`SELECT ${COLUMNS} FROM notes WHERE user_id = $1 AND kind = $2 ORDER BY updated_at DESC`, [c.var.account.id, kind])).map(toNote))
+  })
+  app.put('/api/notes/:kind/:key', async c => {
+    const kind = kindOf(c.req.param('kind')), key = c.req.param('key')
+    if (!kind || !NOTE_KEY.test(key)) return c.json({ error: 'not_found' }, 404)
+    const body = NOTES[kind].parse(await c.req.json())
+    const [row] = await db.query<Row>(`
+      INSERT INTO notes (user_id, kind, key, body)
+      SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM notes WHERE user_id = $1 AND kind = $2 AND key = $3) OR (SELECT count(*) FROM notes WHERE user_id = $1 AND kind = $2) < $5::int
+      ON CONFLICT (user_id, kind, key) DO UPDATE SET body = excluded.body, updated_at = now() RETURNING ${COLUMNS}`, [c.var.account.id, kind, key, JSON.stringify(body), MOST_NOTES])
+    return row ? c.json(toNote(row)) : c.json({ error: 'invalid' }, 400)
+  })
+  app.post('/api/notes/:kind/:key/review', async c => {
+    const kind = kindOf(c.req.param('kind')), key = c.req.param('key')
+    const { success } = z.object({ success: z.boolean() }).parse(await c.req.json())
+    const note = kind && await find(c.var.account.id, kind, key)
+    if (!note) return c.json({ error: 'not_found' }, 404)
+    const now = new Date()
+    if (success && note.streak > 0 && note.reviewed_at && now.getTime() - Date.parse(note.reviewed_at) < SAME_SITTING_MS) return c.json(toNote(note))
+    const { streak, dueAt } = nextReview(note.streak, success, now)
+    const [row] = await db.query<Row>(`UPDATE notes SET streak = $4, due_at = $5, reviewed_at = $6 WHERE user_id = $1 AND kind = $2 AND key = $3 RETURNING ${COLUMNS}`, [c.var.account.id, kind, key, streak, dueAt, now.toISOString()])
+    return row ? c.json(toNote(row)) : c.json({ error: 'not_found' }, 404)
+  })
+  app.post('/api/notes/:kind/:key/delete', async c => {
+    const kind = kindOf(c.req.param('kind'))
+    const gone = kind ? await db.query('DELETE FROM notes WHERE user_id = $1 AND kind = $2 AND key = $3 RETURNING 1', [c.var.account.id, kind, c.req.param('key')]) : []
+    return gone.length ? c.json({ ok: true }) : c.json({ error: 'not_found' }, 404)
+  })
+}

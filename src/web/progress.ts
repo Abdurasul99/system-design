@@ -35,10 +35,29 @@ export function setLesson(index: number, done: boolean) {
 export async function syncLessons(account: number) {
   const remote = await api<LessonDays | null>('GET', '/lessons')
   const { account: known } = load()
+  moveOldDrafts(known ?? account)
   const local = known === undefined || (known === account && !remote) ? loadLessons() : {}
   const merged = { ...local, ...remote }
   store(merged, account)
   if (Object.keys(merged).length > Object.keys(remote ?? {}).length) await api('PUT', '/lessons', merged)
+}
+
+/** Unfinished texts stay in this browser, separately for every account that uses it. */
+const draftKey = (name: string, account: unknown = load().account ?? 0) => `lab-${String(account)}-${name}`
+export function readDraft(name: string): string | null { try { return localStorage.getItem(draftKey(name)) } catch { return null } }
+export function saveDraft(name: string, text: string | null) {
+  try { if (text === null) localStorage.removeItem(draftKey(name)); else localStorage.setItem(draftKey(name), text) } catch { /* private mode or no space left */ }
+}
+/** Drafts used to be shared by everybody in the browser; they belong to whoever used it last. */
+function moveOldDrafts(owner: unknown) {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      const name = /^lab-((?:answer|draft)-\d+)$/.exec(key)?.[1]
+      if (!name) continue
+      if (localStorage.getItem(draftKey(name, owner)) === null) localStorage.setItem(draftKey(name, owner), localStorage.getItem(key)!)
+      localStorage.removeItem(key)
+    }
+  } catch { /* they stay where they are */ }
 }
 
 export const loadLang = (): Lang => { const { lang } = load(); return LANGS.find(known => known === lang) ?? LANGS[0] }

@@ -1,0 +1,25 @@
+// What a person has written while practising: solutions, designs and stories. All of it is kept in one table.
+import { z } from 'zod'
+
+const text = (most: number) => z.string().max(most)
+
+export const codeSchema = z.object({ language: z.enum(['python', 'javascript']), python: text(20_000).default(''), javascript: text(20_000).default('') })
+export type CodeNote = z.infer<typeof codeSchema>
+
+export const NOTES = { code: codeSchema } as const
+export type NoteKind = keyof typeof NOTES
+export interface Note<Body> {
+  key: string
+  body: Body
+  /** Successful repetitions in a row; 0 after a failure */
+  streak: number
+  dueAt: string | null
+  /** When it was last solved or given up; null while it is only a draft */
+  reviewedAt: string | null
+  updatedAt: string
+}
+export const NOTE_KEY = /^[a-z0-9-]{1,60}$/
+
+export type Progress = 'new' | 'draft' | 'again' | 'solved'
+export const progressOf = (note: Pick<Note<unknown>, 'reviewedAt' | 'streak'> | undefined): Progress => (!note ? 'new' : !note.reviewedAt ? 'draft' : note.streak ? 'solved' : 'again')
+export const isDue = (note: Pick<Note<unknown>, 'dueAt'> | undefined, now = new Date()) => Boolean(note?.dueAt && note.dueAt <= now.toISOString())

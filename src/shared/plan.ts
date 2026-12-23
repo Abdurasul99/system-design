@@ -6,6 +6,14 @@ export const REVIEW_MINUTES = 10, LESSON_MINUTES = 5, DAY_MINUTES = 40
 /** A day may run over by this much; otherwise a 40-minute question would never fit next to a lesson. */
 const SLACK = 10
 
+const REVIEW_LADDER_DAYS = [1, 3, 7, 14, 30]
+/** Spaced repetition: each success moves the next review further away, a failure brings it back to tomorrow. */
+export function nextReview(current: number, success: boolean, now = new Date()) {
+  const streak = success ? current + 1 : 0
+  const days = REVIEW_LADDER_DAYS[Math.min(streak, REVIEW_LADDER_DAYS.length - 1)]!
+  return { streak, dueAt: new Date(now.getTime() + days * 86_400_000).toISOString() }
+}
+
 export type Task = { minutes: number; done: boolean } & ({ kind: 'lesson'; lesson: number } | { kind: 'review' | 'new'; question: Question })
 export interface DayPlan {
   /** `eve` and `today` bring nothing new. `passed`: the date is over. */

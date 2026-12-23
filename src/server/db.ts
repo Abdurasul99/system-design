@@ -196,6 +196,20 @@ const MIGRATIONS = [
   'ALTER TABLE vacancies ADD COLUMN rules integer NOT NULL DEFAULT 1',
   // Sent by the extension without a look of the person.
   'ALTER TABLE applications ADD COLUMN auto boolean NOT NULL DEFAULT false',
+  // What a person writes while practising, see shared/notes.ts. `reviewed_at` is empty while it is only a draft.
+  `
+  CREATE TABLE notes (
+    user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind text NOT NULL CHECK (kind IN ('code','design','story')),
+    key text NOT NULL,
+    body jsonb NOT NULL,
+    streak integer NOT NULL DEFAULT 0,
+    due_at timestamptz,
+    reviewed_at timestamptz,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, kind, key)
+  );
+  `,
 ]
 
 // Both drivers hand timestamps over as "2026-12-22 06:15:29.265+00"; the app uses ISO strings everywhere.

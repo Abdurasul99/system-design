@@ -18,6 +18,7 @@ import type { Db } from './db.ts'
 import { jobRoutes } from './jobs/routes.ts'
 import type { Fetch } from './jobs/sources.ts'
 import { JobStore } from './jobs/store.ts'
+import { noteRoutes } from './notes.ts'
 import type { QuestionStore } from './questions.ts'
 
 const lang = z.enum(LANGS).catch(LANGS[0])
@@ -427,6 +428,7 @@ export async function createApp({ db, store, ai, requireLogin, serverless, vacan
     })
   })
 
+  noteRoutes(app, { db })
   jobRoutes(app, { jobs: new JobStore(db, vacancies), ai, keepAlive: serverless?.keepAlive ?? (() => {}), aiFailure, toId })
 
   app.all('/api/*', c => c.json({ error: 'not_found' }, 404))

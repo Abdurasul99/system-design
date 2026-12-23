@@ -44,6 +44,11 @@ Upload a CV (PDF, DOCX or TXT) and the vacancies that fit it by 70 % or more app
 - **Forms** are filled in by the Chrome extension in `extension/`, which `npm run build` packs into `extension.zip` for the Jobs page. It opens three forms at a time (or the one chosen in the list), fills them in and marks what is left. By default the person checks each form and presses the button of the company. With "Send without me" (off until it is turned on) the extension presses it itself after eight seconds, but only when nothing is left for the person: no open question, no terms to agree to, no short fact that the AI took from the CV (`guessed`) and no captcha. Such a form waits in its tab while the others go on. A captcha is never solved or avoided, a form is never sent twice by itself, and an application that nobody looked at is marked in the list.
 - **Answers** come first from the details of the person. The AI only writes answers to open questions, and it receives the CV without name, phone, e-mail, address and links. Promises, citizenship, salary and similar questions are always left to the person; what they typed is offered again for the next company.
 
+## Practice
+
+- **Coding problems** (`src/web/content/problems`): 48 of the most frequent problems in 12 techniques, in our own words, with hints, a solution in Python and JavaScript and its cost. The person's code runs only in the browser, in a worker without access to the page, the storage and `fetch` (`src/web/code`). Python is CPython compiled to WebAssembly ([Pyodide](https://pyodide.org), MPL-2.0); its files are served by the site itself and are loaded when Python is first used. A large input tells a slow solution from a fast one, and code that does not stop is ended.
+- What is written there is kept in the table `notes`, so it is the same on every device. A problem solved alone comes back after 3, 7, 14 and 30 days, one solved after a look at the solution comes back tomorrow.
+
 ## Publish to Vercel
 
 `npm run build:vercel`, then `vercel deploy --prebuilt --prod`. The project needs `DATABASE_URL` and, for the AI, `DEEPSEEK_API_KEY` or `ANTHROPIC_API_KEY`; set them with `vercel env add`. Vercel stops a request after 300 seconds, so the AI search is shorter there: about one minute and up to 15 questions.

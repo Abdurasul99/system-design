@@ -4,5 +4,5 @@ data/
 .env
 *.log
 .vercel
-login.txt
+login*.txt
 .env.local

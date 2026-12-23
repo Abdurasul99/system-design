@@ -4,6 +4,7 @@ import {
 import { OWNER_ID } from './auth.ts'
 import type { Db } from './db.ts'
 import { countPatterns } from '../shared/patterns.ts'
+import { nextReview } from '../shared/plan.ts'
 import { sameQuestion, titleKey } from './dedupe.ts'
 import { practiceFor } from './leetcode.ts'
 
@@ -31,7 +32,6 @@ interface Row {
   status: Question['status']; streak: number; due_at: string | null; reviewed_at: string | null; has_guide: boolean; also_at: string[]
   reports: { url: string; site_title: string; reported_at: string | null; evidence: Evidence; role: string; level: string; round: string }[]
 }
-const REVIEW_LADDER_DAYS = [1, 3, 7, 14, 30]
 
 export function monthsAgo(months: number, from = new Date()): string {
   const date = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() - months, 1))
@@ -155,16 +155,13 @@ export class QuestionStore {
     })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
   }
 
-  /** Spaced repetition: each success moves the next review further away, a failure brings it back to tomorrow. */
   async review(id: number, success: boolean, now = new Date()) {
     const [current] = await this.db.query<{ streak: number }>('SELECT streak FROM progress WHERE question_id = $1 AND user_id = $2', [id, this.userId])
-    const streak = success ? (current?.streak ?? 0) + 1 : 0
-    const days = REVIEW_LADDER_DAYS[Math.min(streak, REVIEW_LADDER_DAYS.length - 1)]!
-    const due = new Date(now.getTime() + days * 86_400_000).toISOString()
+    const { streak, dueAt } = nextReview(current?.streak ?? 0, success, now)
     await this.db.query(`
       INSERT INTO progress (question_id, status, streak, due_at, updated_at, user_id) VALUES ($1,$2,$3,$4,$5,$6)
       ON CONFLICT (user_id, question_id) DO UPDATE SET status = excluded.status, streak = excluded.streak, due_at = excluded.due_at, updated_at = excluded.updated_at`,
-    [id, streak >= 2 ? 'ready' : 'learning', streak, due, now.toISOString(), this.userId])
+    [id, streak >= 2 ? 'ready' : 'learning', streak, dueAt, now.toISOString(), this.userId])
   }
 
   async guide(id: number, lang: Lang): Promise<Guide | null> {

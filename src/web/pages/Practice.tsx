@@ -4,6 +4,7 @@ import { api, errorCode, stream, useApi } from '../api.ts'
 import { Company, formatDate, Icon, Missing, Notice, Rich } from '../components/ui.tsx'
 import { playbookFor } from '../content/playbooks.ts'
 import { useT } from '../i18n.tsx'
+import { readDraft, saveDraft } from '../progress.ts'
 
 const VERDICT = {
   no_hire: 'Пока не готов|Not ready yet|아직 부족', borderline: 'На грани|Borderline|경계선', hire: 'Прошёл бы|Hire|합격 수준', strong_hire: 'Сильный ответ|Strong hire|우수',
@@ -14,10 +15,8 @@ export function PracticeList() {
   const { data, error } = useApi<MockSession[]>('/mocks')
   return (
     <>
-      <div className="band">
-      <h1>{t('Тренировки|Mock interviews|모의 면접')}</h1>
+      <h1>{t('Интервью с ИИ|AI interviews|AI 면접')}</h1>
       <p className="lead">{t('ИИ ведёт интервью как настоящий инженер: задаёт вопросы, спорит, просит числа. В конце ставит оценку и говорит, что исправить.|The AI runs a realistic interview: it asks questions, pushes back and wants numbers. At the end it scores you and tells you what to fix.|AI가 실제 면접관처럼 질문하고 반박하며 수치를 요구합니다. 끝나면 점수와 개선점을 알려줍니다.')}</p>
-      </div>
       <Notice code={error} />
       {data?.length === 0 && <p className="empty action">{t('Тренировок ещё нет. Выбери вопрос и нажми «Начать интервью».|No sessions yet. Pick a question and press “Start the interview.”|아직 기록이 없습니다. 질문을 고르고 "면접 시작" 버튼을 누르세요.')} <a className="button primary" href="#/questions">{t('Открыть вопросы|Browse questions|질문 열기')}</a></p>}
       <div className="cards">
@@ -43,20 +42,19 @@ function Clock({ since }: { since: string }) {
 export function Mock({ id }: { id: string }) {
   const { t } = useT()
   const { data: mock, error, reload } = useApi<MockSession>(`/mocks/${id}`)
-  const draftKey = `lab-draft-${id}`
-  const [draft, setDraft] = useState(() => localStorage.getItem(draftKey) ?? '')
+  const [draft, setDraft] = useState(() => readDraft(`draft-${id}`) ?? '')
   const [pending, setPending] = useState<{ question: string; reply: string } | null>(null)
   const [scoring, setScoring] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
-  const edit = (value: string) => { setDraft(value); localStorage.setItem(draftKey, value) }
+  const edit = (value: string) => { setDraft(value); saveDraft(`draft-${id}`, value) }
   const count = mock?.messages.length ?? 0
   const talking = Boolean(mock && !mock.scorecard && (count > 1 || pending))
   // A finished interview opens at the score, a new one at the task.
   useEffect(() => { if (talking) bottom.current?.scrollIntoView({ block: 'end' }); else scrollTo(0, 0) }, [talking, count, pending?.reply])
   // The streamed copy is removed only after the saved messages have arrived.
   useEffect(() => { setPending(null) }, [count])
-  if (error === 'not_found') return <Missing href="#/practice" label="Открыть тренировки|Go to mock interviews|모의 면접 열기" />
+  if (error === 'not_found') return <Missing href="#/practice/interviews" label="Открыть тренировки|Go to mock interviews|모의 면접 열기" />
   if (error) return <Notice code={error} />
   if (!mock) return null
   const playbook = playbookFor(mock.question.category)

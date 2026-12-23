@@ -6,7 +6,8 @@ import type { Page } from 'playwright-core'
 import { EXTENSION, type JobsState } from '../../src/shared/jobs.ts'
 import { JobStore } from '../../src/server/jobs/store.ts'
 import { base64, CV, fakeBoards, THREE_BOARDS } from '../jobs.ts'
-import { GUIDE, openPage, settled, signIn, startSite, type Site, type State } from './site.ts'
+import { problemById } from '../../src/web/content/problems/index.ts'
+import { editor, GUIDE, openPage, settled, signIn, solve, startSite, type Site, type State } from './site.ts'
 
 const axe = readFileSync('node_modules/axe-core/axe.min.js', 'utf8')
 type Screen = [name: string, hash: string, act?: (page: Page) => Promise<unknown>]
@@ -41,7 +42,7 @@ async function start() {
   await post('PUT', `/api/jobs/applications/${byHand.id}`, { status: 'interview', note: 'Friday 15:00' })
   const step = (index: number) => (page: Page) => page.locator('.steps button').nth(index).click()
   screens = {
-    'a new person': [['welcome', ''], ['position and date', '', page => page.locator('.company-card').first().click()], ['assistant', 'learn', page => page.locator('.ask-ai').click()], ['no interviews', 'practice'], ['no CV', 'jobs'], ['own account', 'account']],
+    'a new person': [['welcome', ''], ['position and date', '', page => page.locator('.company-card').first().click()], ['assistant', 'learn', page => page.locator('.ask-ai').click()], ['no interviews', 'practice/interviews'], ['no solutions', 'practice'], ['no CV', 'jobs'], ['own account', 'account']],
     'plan and questions': [
       ['today', ''], ['companies', 'companies'], ['every company', 'companies', page => page.locator('.finder > .secondary').click()], ['company page', 'companies/Uber'], ['company without questions', 'companies/Netflix'], ['unknown company', 'companies/Zzz%20Corp'], ['target form', '', page => page.locator('.title-row .secondary').click()], ['questions', 'questions'], ['company', 'questions?company=Uber'],
       ['AI search', 'questions?company=Meta&role=SWE'], ['nothing found', 'questions?company=Stripe&category=behavioral'], ['missing question', 'questions/99999'],
@@ -50,7 +51,16 @@ async function start() {
       ['understand', `questions/${coding}`], ['see', `questions/${coding}`, step(1)], ['answer', `questions/${coding}`, async page => { await step(2)(page); await page.locator('.reveal summary').click() }], ['check', `questions/${coding}`, step(3)],
       ['system design', `questions/${system}`, step(1)], ['no walkthrough', `questions/${system}`, step(3)], ['behavioral', `questions/${story}`, step(1)], ['behavioral answer', `questions/${story}`, step(2)],
     ],
-    'practice and account': [['interview', `practice/${open.id}`], ['score', `practice/${done.id}`], ['list', 'practice'], ['missing interview', 'practice/999'], ['account', 'account']],
+    'practice and account': [['interview', `practice/${open.id}`], ['score', `practice/${done.id}`], ['list', 'practice/interviews'],
+      ['missing interview', 'practice/999'], ['account', 'account']],
+    coding: [
+      ['problems', 'practice'],
+      ['a problem', 'practice/code/word-ladder', async page => { await editor(page); for (let hint = 0; hint < 3; hint++) await page.locator('.solve-task > button').click(); for (const summary of await page.locator('.solve-task summary').all()) await summary.click() }],
+      ['a wrong answer', 'practice/code/valid-sudoku', async page => { await solve(page, 'function isValidSudoku(board) { console.log("x".repeat(300)); return board }'); await page.locator('.verdict.bad').waitFor() }],
+      ['wrong calls', 'practice/code/lru-cache', async page => { await solve(page, 'class LRUCache { get() { return 5 } put() {} }'); await page.locator('.verdict.bad').waitFor() }],
+      ['a solved problem', 'practice/code/jump-game', async page => { await solve(page, problemById('jump-game')!.js); await page.locator('.solved > p b').waitFor() }],
+      ['missing problem', 'practice/code/nothing'],
+    ],
     jobs: [
       ['vacancies', 'jobs'],
       ['the visa question', 'jobs', async page => {

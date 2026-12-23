@@ -160,3 +160,21 @@ export async function settled(page: Page) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await page.waitForFunction(() => (window as unknown as { running: number }).running === 0)
 }
+
+export async function editor(page: Page) { await page.locator('.cm-content').waitFor() }
+/** Replaces everything in the editor at once, as if pasted, and runs the tests. */
+export async function solve(page: Page, code: string, language: 'JavaScript' | 'Python' = 'JavaScript') {
+  await editor(page)
+  if (await page.getByRole('button', { name: language, exact: true }).getAttribute('aria-pressed') !== 'true') {
+    await page.getByRole('button', { name: language, exact: true }).click()
+    await editor(page)
+  }
+  await page.locator('.cm-content').click()
+  await page.keyboard.press('Control+a')
+  await page.evaluate(text => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', text)
+    document.querySelector('.cm-content')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  }, code)
+  await page.keyboard.press('Control+Enter')
+}
