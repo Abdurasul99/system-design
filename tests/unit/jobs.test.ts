@@ -115,6 +115,10 @@ test('the AI never sees who the person is', () => {
   assert.doesNotMatch(russian, /Гиль|Гон|Дон/)
   assert.doesNotMatch(withoutContacts('John Smith\njust a text without headings', EMPTY_CONTACTS), /John/)
   for (const [head, surname] of [['И.И. Иванов', 'Иванов'], ['Иванов И. И.', 'Иванов'], ['J.R. Smith', 'Smith'], ['J.R.Smith Jones', 'Jones'], ["Seán O'Brien-Lee", "O'Brien-Lee"]] as const) assert.ok(!withoutContacts(`${head}\nBackend\nExperience\nCompany A\nProject led by ${surname}, Node.js`, EMPTY_CONTACTS).includes(surname), head)
+  // A confirmed name is never cut short, however many words it has and however many names the text seems to hold.
+  const longName = { ...EMPTY_CONTACTS, firstName: 'Maria da Conceicao', lastName: 'Alves dos Santos Pereira Quintela', city: 'Porto' }
+  const crowded = `Experience\nCompany A\n${Array.from({ length: 40 }, (_, n) => `name: Aa${n} Bb${n} Cc${n} Dd${n} Ee${n}`).join('\n')}\nQuintela wrote Node.js services in Porto with Pereira`
+  assert.doesNotMatch(withoutContacts(crowded, longName), /Quintela|Pereira|Porto/)
   assert.equal(contactsIn('Node.js React\nJ.R. Smith').lastName, 'Smith')
   assert.ok(!isNamed({ ...contacts, lastName: ' ' }))
 })

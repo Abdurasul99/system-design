@@ -301,11 +301,14 @@ function namesIn(text: string): string[] {
 }
 /** Takes everything out of a CV that says who the person is. */
 export function withoutContacts(text: string, contacts: Contacts): string {
-  const names = [`${contacts.firstName} ${contacts.lastName}`, ...namesIn(text)].map(name => name.trim().split(/\s+/).slice(0, 5)).flatMap(words => [words.join(' '), [...words].reverse().join(' '), [...words.slice(1), words[0]].join(' '), words.join(''), ...words])
-  const own = [...names, contacts.email, contacts.phone, contacts.linkedin, contacts.github, contacts.website, contacts.city]
+  const spellings = (words: string[]) => [words.join(' '), [...words].reverse().join(' '), [...words.slice(1), words[0]].join(' '), words.join(''), ...words]
+  const wordsOf = (name: string) => name.trim().split(/\s+/)
+  // Everything the person has confirmed is taken out whole. Only the guesses from the text are limited.
+  const guessed = namesIn(text).flatMap(name => spellings(wordsOf(name).slice(0, 5))).slice(0, 100)
+  const own = [...spellings(wordsOf(`${contacts.firstName} ${contacts.lastName}`)), ...guessed, contacts.email, contacts.phone, contacts.linkedin, contacts.github, contacts.website, contacts.city]
     .map(part => part.trim()).filter(part => part.length > 1).sort((a, b) => b.length - a.length)
   let clean = withoutHead(text).replace(EMAIL, '[email]').replace(PHONE, '[phone]').replace(/(?:https?:\/\/|www\.)\S+|\b(?:[a-z]{2,3}\.)?(?:linkedin|github|gitlab|t|facebook|instagram)\.(?:com|me)\/\S+/gi, '[link]')
-  const patterns = [...new Set(own)].slice(0, 80).map(part => {
+  const patterns = [...new Set(own)].map(part => {
     // Korean adds endings to a name without a space.
     const end = !/^[가-힣]+$/.test(part) ? '(?![\\p{L}\\p{N}])' : part.length > 2 ? '' : '(?=(?:은|는|이|가|을|를|의|과|와|도|님|씨|에게)?(?![\\p{L}\\p{N}]))'
     return `${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${end}`
