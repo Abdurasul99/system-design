@@ -5,6 +5,7 @@ import { api, errorCode, useApi } from '../api.ts'
 import { argumentsOf, isRight, LANGUAGES, nameIn, starter, type Case, type Json, type Language, type Problem } from '../code/problem.ts'
 import { run, type Outcome } from '../code/run.ts'
 import { AskContext } from '../components/players.tsx'
+import { LEVEL, Timer } from '../components/practice.tsx'
 import { Company, Explain, formatDate, Icon, Missing, Notice } from '../components/ui.tsx'
 import { groupOf, GROUPS, problemById, PROBLEMS } from '../content/problems/index.ts'
 import { useT } from '../i18n.tsx'
@@ -13,7 +14,6 @@ import { useNote } from '../notes.ts'
 const Editor = lazy(() => import('../components/Editor.tsx'))
 
 type Notes = Note<CodeNote>[]
-const LEVEL = { Easy: 'лёгкая|easy|쉬움', Medium: 'средняя|medium|보통', Hard: 'сложная|hard|어려움' }
 
 /** Which companies asked a problem, from the reports of candidates in the database. */
 const askedAt = (questions: Question[] | null, problem: Problem) => [...new Set((questions ?? []).filter(question => question.leetcode?.same && question.leetcode.id === problem.leetcode).map(question => question.company))]
@@ -111,14 +111,6 @@ function Solve({ problem, question }: { problem: Problem; question: string | nul
 }
 
 const GOAL_MINUTES = { Easy: 15, Medium: 25, Hard: 40 }
-function Timer({ minutes }: { minutes: number }) {
-  const { t } = useT()
-  const [start] = useState(Date.now)
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer) }, [])
-  const seconds = Math.max(0, Math.floor((now - start) / 1000))
-  return <time className={seconds >= minutes * 60 ? 'clock late' : 'clock'} aria-label={t('Время на задачу|Time for the problem|문제 시간')}>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} / {minutes}:00</time>
-}
 
 function Workplace({ problem, question, notes }: { problem: Problem; question: string | null; notes: Notes }) {
   const { t, lang } = useT()

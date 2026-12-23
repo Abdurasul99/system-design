@@ -1,4 +1,5 @@
 // Starts the real site on a free port with an in-memory database and a simulated AI, and drives it with the installed Chrome.
+import type { DesignReview } from '../../src/shared/design.ts'
 import type { StoryIdea, StoryReview } from '../../src/shared/story.ts'
 import { createHash, randomBytes } from 'node:crypto'
 import { serve } from '@hono/node-server'
@@ -47,6 +48,7 @@ const PAGE = { type: 'web_search_tool_result', tool_use_id: 's1', content: [{ ty
 const SEARCH_FRAMES = { title: 'Binary search', frames: [1, 2].map(left => ({ caption: `The window starts at ${left}`, rows: [{ label: 'Array', cells: [3, 5, 7, 9].map((value, index) => ({ value: String(value), tone: index === left ? 'active' : 'idle' })) }] })) }
 
 const STORY_REVIEW: StoryReview = { verdict: 'Interviewers will remember the index.', fixes: [{ part: 'result', problem: 'There is no number.', ask: 'How long did the page take before?' }], followups: ['Why not a cache?'] }
+const DESIGN_REVIEW: DesignReview = { covered: [1, 3, 99], comment: 'The numbers are clear, the peak is missing.', ask: 'What happens on a sale day?' }
 const STORY_IDEAS: StoryIdea[] = [{ title: 'Faster REST API', quote: 'Built REST APIs with Node.js, TypeScript and PostgreSQL', ask: 'What was slow before you changed it?', themes: ['proud', 'tradeoff'] }, { title: 'Invented', quote: 'Led a team of twenty engineers', ask: 'Who?', themes: ['initiative'] }]
 const CV_FACTS = { company: 'Example Mobility', title: 'Backend Developer', since: '2024-06', school: 'Example University', degree: "Bachelor's Degree", discipline: 'Computer Science' }
 /** Answers every question of a form: the first option of a list, or a sentence. */
@@ -85,6 +87,7 @@ const simulated = { beta: { messages: { stream(params: { system: string; message
       const { system } = params
       const content: Block[] = system.includes('research real job-interview') ? [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'toss interview' } }, PAGE, ...says('dossier')]
         : system.includes('research dossier') ? says(JSON.stringify(FOUND)) : system.includes('prepare a candidate') ? says(JSON.stringify(GUIDE_INPUT)) : system.includes('grade a mock') ? says(JSON.stringify(CARD))
+          : system.includes('checks one stage of a system design answer') ? says(JSON.stringify(DESIGN_REVIEW))
           : system.includes('reads a prepared answer') ? says(JSON.stringify(STORY_REVIEW)) : system.includes('remember real events') ? says(JSON.stringify({ ideas: STORY_IDEAS }))
           : system.includes('job application') ? says(JSON.stringify({ answers: filledIn(params.messages) })) : system.includes('copy facts from a CV') ? says(JSON.stringify(CV_FACTS))
           : system.includes('study assistant') ? assistant(params.messages) : says('How many **users** do you expect? `1000` or more?')

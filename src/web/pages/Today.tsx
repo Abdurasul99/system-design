@@ -125,6 +125,7 @@ function Day({ plan }: { plan: DayPlan }) {
 /** Solved coding problems come back on their own days; they are shorter than anything in the plan. */
 const REPEAT: Record<NoteKind, { name: (count: number) => string; href: string }> = {
   code: { name: count => `задачи с тестами: ${count}|problems with tests: ${count}|코딩 문제 ${count}개`, href: '#/practice/code' },
+  design: { name: count => `system design: ${count}|system design: ${count}|시스템 설계 ${count}개`, href: '#/practice/design' },
   story: { name: count => `истории: ${count}|stories: ${count}|이야기 ${count}개`, href: '#/practice/stories' },
   answer: { name: count => `готовые ответы: ${count}|prepared answers: ${count}|준비한 답변 ${count}개`, href: '#/practice/stories' },
 }

@@ -1,0 +1,115 @@
+import type { Design } from './design.ts'
+
+export const MESSAGES: Design[] = [
+  {
+    id: 'chat', title: 'Chat like WhatsApp', level: 'Hard', lesson: 13,
+    ask: 'Сделай мессенджер, как WhatsApp: личные сообщения и группы, с отметками о доставке.|Design a messenger like WhatsApp: direct messages and groups with delivery marks.|왓츠앱 같은 메신저를 설계하세요. 1:1, 그룹, 전달 표시가 있습니다.',
+    load: { users: 50_000_000, actions: 40, reads: 1, bytes: 200, years: 5 },
+    clarify: [
+      ['Какого размера группы?|How big are groups?|그룹 크기는?', 'До 500 человек.|Up to 500 people.|최대 500명.'],
+      ['Что, если получатель не в сети?|What if the receiver is offline?|상대가 오프라인이면?', 'Сообщение дождётся его, а телефон получит уведомление.|The message waits and the phone gets a notification.|메시지는 기다리고 휴대폰에 알림이 갑니다.'],
+      ['Важен ли порядок?|Does the order matter?|순서가 중요한가요?', 'Да, внутри одного разговора.|Yes, within one conversation.|네, 한 대화 안에서.'],
+      ['Нужна ли история на новом телефоне?|Is the history needed on a new phone?|새 휴대폰에서도 기록이 필요한가요?', 'Да, храним пять лет.|Yes, it is kept for five years.|네, 5년간 보관합니다.'],
+    ],
+    numbers: [
+      '2 млрд сообщений в день: около 23 000 в секунду, в пик 70 000. Одна база столько записей не потянет.|2 billion messages a day: about 23,000 per second, 70,000 at peak. One database cannot take so many writes.|하루 20억 건, 초당 약 23,000건, 피크 70,000건. DB 하나로는 감당할 수 없습니다.',
+      'Одновременно в сети 5 млн человек. Сервер держит 100 000 соединений, значит нужно 50 серверов и запас.|5M people are online at once. A server holds 100,000 connections, so 50 servers and some spare are needed.|동시 접속 500만 명. 서버당 연결 10만 개면 50대와 여유분이 필요합니다.',
+      'Место: 400 ГБ в день, за пять лет 730 ТБ. Нужна база, которая делится на части.|Space: 400 GB a day, 730 TB in five years. The database has to be split into parts.|저장: 하루 400GB, 5년 730TB. 나눌 수 있는 DB가 필요합니다.',
+    ],
+    api: ['WebSocket: send {clientId, chatId, text}', 'WebSocket: message {chatId, seq, from, text}', 'GET /chats/{id}/messages?after=<seq>', 'messages(chat_id, seq, sender_id, text, sent_at) PK(chat_id, seq)'],
+    contract: [
+      'Ключ (разговор, номер): все сообщения разговора лежат рядом и читаются по порядку.|The key (chat, number): messages of a chat lie together and are read in order.|키는 (대화, 번호). 한 대화의 메시지가 모여 있어 순서대로 읽습니다.',
+      'Телефон сам придумывает номер отправки. Повтор после обрыва не создаст второе сообщение.|The phone makes up an id for each send. A repeat after a broken connection does not create a second message.|휴대폰이 전송 ID를 만듭니다. 끊긴 뒤 다시 보내도 중복되지 않습니다.',
+      'После обрыва телефон просит «всё после номера 1041». Так ничего не теряется.|After a break the phone asks for “everything after 1041.” Nothing gets lost.|재연결 후 "1041번 이후 전부"를 요청합니다. 잃는 것이 없습니다.',
+    ],
+    nodes: [['user', 'Алиса|Alice|앨리스', 0, 1], ['server', 'Сервер A|Server A|서버 A', 1, 1], ['db', 'Сообщения|Messages DB|메시지 DB', 1, 0], ['cache', 'Кто где|Who is where|접속 위치', 1, 2], ['server', 'Сервер B|Server B|서버 B', 2, 1], ['user', 'Боб|Bob|밥', 3, 1], ['bell', 'Push|Push|푸시', 2, 2]],
+    scheme: [
+      { way: '0>1', tag: 'hi, id 7f3', title: 'Открытое соединение|An open connection|열린 연결', text: 'Телефон держит WebSocket: сервер может писать первым, без опроса.|The phone keeps a WebSocket: the server can write first, nobody has to poll.|휴대폰이 WebSocket을 유지해 서버가 먼저 보낼 수 있습니다.' },
+      { way: '1>2', tag: 'seq 1042', title: 'Сначала сохранить|Save first|먼저 저장', text: 'Сообщение получает номер в разговоре и пишется в базу. Только теперь Алиса видит одну галочку.|The message gets its number in the chat and is stored. Only now Alice sees one tick.|메시지에 번호를 붙여 저장합니다. 이제 앨리스에게 체크 하나가 보입니다.' },
+      { way: '1>3', tag: 'Bob -> B', title: 'На каком сервере Боб|Which server has Bob|밥은 어느 서버에', text: 'Общая таблица в памяти помнит, кто к какому серверу подключён.|A shared table in memory knows who is connected to which server.|메모리의 공유 표가 누가 어느 서버에 연결됐는지 기억합니다.' },
+      { way: '1>4>5', tag: 'seq 1042', title: 'Доставка|Delivery|전달', text: 'Сервер B отправляет сообщение Бобу. Телефон отвечает «получил», и у Алисы вторая галочка.|Server B sends it to Bob. His phone answers “received,” and Alice gets the second tick.|서버 B가 밥에게 보냅니다. 밥이 받으면 앨리스에게 체크 둘이 보입니다.' },
+      { way: '1>6>5', tag: 'offline', tone: 'wait', title: 'Боб не в сети|Bob is offline|밥이 오프라인', text: 'Уведомление уходит через Apple или Google. Само сообщение ждёт в базе.|A notification goes through Apple or Google. The message itself waits in the database.|애플이나 구글로 알림을 보내고 메시지는 DB에서 기다립니다.' },
+    ],
+    deep: [
+      ['Как делить базу|How to split the database|DB를 나누는 기준', 'По разговору: порядок и чтение истории остаются внутри одной части. Список моих чатов держим отдельной таблицей.|By chat: order and history stay inside one part. The list of my chats is a separate table.|대화별로 나눕니다. 순서와 기록이 한 곳에 남습니다. 내 대화 목록은 별도 표로 둡니다.'],
+      ['Группа на 500 человек|A group of 500|500명 그룹', 'Храним одно сообщение, а не 500 копий. Рассылаем только тем, кто в сети, остальные дочитают по номеру.|One message is stored, not 500 copies. It is sent to those online; the others catch up by number.|500개가 아니라 하나만 저장합니다. 접속자에게만 보내고 나머지는 번호로 따라잡습니다.'],
+      ['Сервер соединений упал|A connection server dies|연결 서버 장애', '100 000 телефонов переподключаются сразу. Просим их ждать случайные секунды, иначе упадёт следующий сервер.|100,000 phones reconnect at once. They wait a random number of seconds, or the next server falls too.|휴대폰 10만 대가 동시에 재접속합니다. 무작위로 몇 초 기다리게 해 다음 서버를 지킵니다.'],
+      ['Доставка один раз?|Exactly once?|정확히 한 번?', 'Гарантируем «хотя бы один раз», а повтор телефон отбрасывает по номеру. Честного «ровно один раз» по сети не бывает.|We guarantee “at least once,” and the phone drops a repeat by its number. True “exactly once” does not exist over a network.|"최소 한 번"을 보장하고 중복은 번호로 버립니다. 네트워크에서 진짜 "정확히 한 번"은 없습니다.'],
+    ],
+    next: ['Как показать «в сети» и не утонуть в обновлениях?|How do you show “online” without drowning in updates?|갱신 폭주 없이 접속 상태를 보여 주려면?', 'Что изменится, если сервер не должен видеть текст сообщений?|What changes when the server must not see the text?|서버가 내용을 볼 수 없어야 한다면?'],
+  },
+  {
+    id: 'notifications', title: 'Notification service', level: 'Medium', lesson: 3,
+    ask: 'Сделай общий сервис уведомлений: другие команды просят его отправить push, письмо или SMS.|Design a shared notification service: other teams ask it to send a push, an e-mail or an SMS.|공용 알림 서비스를 설계하세요. 다른 팀이 푸시, 이메일, SMS 발송을 요청합니다.',
+    load: { users: 20_000_000, actions: 5, reads: 1, bytes: 500, years: 1 },
+    clarify: [
+      ['Какие уведомления самые важные?|Which ones matter most?|가장 중요한 알림은?', 'Коды входа: за 5 секунд. Реклама может ждать час.|Login codes: within 5 seconds. Advertising can wait an hour.|로그인 코드는 5초 안에. 광고는 한 시간 늦어도 됩니다.'],
+      ['Можно ли отправить дважды?|Is sending twice allowed?|두 번 보내도 되나요?', 'Нежелательно, но хуже потерять.|Better not, but losing one is worse.|피해야 하지만 잃는 것이 더 나쁩니다.'],
+      ['Может ли человек отказаться?|Can people opt out?|수신 거부가 되나요?', 'Да, по каналу и по типу. Коды входа приходят всегда.|Yes, by channel and by type. Login codes always arrive.|네, 채널과 종류별로. 로그인 코드는 항상 갑니다.'],
+      ['Кто доставляет?|Who delivers them?|누가 전달하나요?', 'Apple, Google, почтовый сервис и оператор SMS. У каждого свои лимиты.|Apple, Google, a mail provider and an SMS operator, each with its own limits.|애플, 구글, 메일 업체, SMS 사업자. 각각 제한이 있습니다.'],
+    ],
+    numbers: [
+      '100 млн в день, в среднем 1 200 в секунду.|100M a day, 1,200 per second on average.|하루 1억 건, 평균 초당 1,200건.',
+      'Среднее обманывает: рассылка на 10 млн человек за 10 минут это 17 000 в секунду.|The average misleads: a campaign to 10M people in 10 minutes is 17,000 per second.|평균은 속임수입니다. 1,000만 명에게 10분 안에 보내면 초당 17,000건.',
+      'Журнал отправок: 50 ГБ в день, 18 ТБ в год. Старое уносим в дешёвое хранилище.|The log of deliveries: 50 GB a day, 18 TB a year. Old parts move to cheap storage.|발송 기록은 하루 50GB, 1년 18TB. 오래된 것은 저렴한 저장소로 옮깁니다.',
+    ],
+    api: ['POST /notifications {key, userId, type, data} -> 202', 'GET /notifications/{id} -> {status}', 'preferences(user_id, type, channel, allowed)', 'deliveries(key, channel, status, attempts) PK(key, channel)'],
+    contract: [
+      'Ответ 202: «принял, отправлю». Ждать Apple внутри запроса нельзя.|Answer 202: “accepted, will send.” Nobody waits for Apple inside the request.|202로 답합니다. "접수했고 보내겠다". 요청 안에서 애플을 기다리지 않습니다.',
+      'Команда передаёт свой ключ, например order-77-paid. Второй запрос с тем же ключом ничего не отправит.|The team passes a key such as order-77-paid. A second request with the same key sends nothing.|팀이 order-77-paid 같은 키를 줍니다. 같은 키의 두 번째 요청은 무시됩니다.',
+      'Команда называет тип и данные, а текст живёт в шаблоне. Перевод и правки не требуют их кода.|The team names a type and data; the text lives in a template. Translations need no change in their code.|팀은 종류와 데이터만 보냅니다. 문구는 템플릿에 있어 번역에 코드 수정이 필요 없습니다.',
+    ],
+    nodes: [['server', 'Заказы|Orders|주문', 0, 0], ['server', 'Notify API', 1, 0], ['db', 'Настройки|Preferences|수신 설정', 1, 1], ['queue', 'Срочные|Urgent queue|긴급 큐', 2, 0], ['queue', 'Рассылки|Bulk queue|대량 큐', 2, 1], ['worker', 'Отправка|Senders|발송기', 3, 0], ['globe', 'Apple, Google', 3, 1]],
+    scheme: [
+      { way: '0>1', tag: 'order-77-paid', title: 'Просьба отправить|A request to send|발송 요청', text: 'Сервис заказов говорит, что случилось, и сразу работает дальше.|The order service says what happened and goes on with its work.|주문 서비스는 사건만 알리고 바로 다음 일을 합니다.' },
+      { way: '1>2', tag: 'push: yes', title: 'Можно ли писать человеку|May we write to them|보내도 되는지', text: 'Проверяем отказы и тихие часы ночью.|Opt-outs and quiet hours at night are checked.|수신 거부와 야간 시간을 확인합니다.' },
+      { way: '1>3', tag: 'login code', title: 'Срочное отдельно|Urgent on its own|급한 것은 따로', text: 'Коды входа идут своей очередью и не стоят за рекламой.|Login codes have their own queue and never stand behind advertising.|로그인 코드는 전용 큐를 써서 광고 뒤에 서지 않습니다.' },
+      { way: '1>4', tag: 'campaign', tone: 'wait', title: 'Рассылка ждёт|The campaign waits|대량 발송은 대기', text: 'Миллионы рекламных сообщений уходят с той скоростью, которую разрешает поставщик.|Millions of messages leave at the speed the provider allows.|수백만 광고는 업체가 허용하는 속도로 나갑니다.' },
+      { way: '3>5>6', tag: 'push', title: 'Отправка|Sending|발송', text: 'Отправитель пробует, а при временной ошибке повторяет через 1, 2, 4 секунды.|A sender tries, and after a temporary error repeats in 1, 2, 4 seconds.|발송기가 시도하고 일시 오류면 1, 2, 4초 뒤 다시 합니다.' },
+    ],
+    deep: [
+      ['Почему очередь на каждый канал|Why a queue for every channel|채널별 큐를 쓰는 이유', 'SMS-оператор встал: его сообщения копятся, а push и почта идут как обычно. Цена: больше очередей и обработчиков.|The SMS operator stops: its messages pile up while push and mail go on. The price: more queues and workers.|SMS 업체가 멈춰도 푸시와 메일은 정상입니다. 대신 큐와 워커가 늘어납니다.'],
+      ['Ответа нет: отправлено или нет?|No answer: was it sent?|응답이 없으면 보낸 걸까?', 'Узнать нельзя. Код входа повторяем, рекламу нет: лишний код безвреден, лишняя реклама злит.|There is no way to know. Repeat a login code but not an advert: an extra code is harmless, an extra advert annoys.|알 수 없습니다. 로그인 코드는 다시 보내고 광고는 보내지 않습니다.'],
+      ['Поставщик упал|The provider is down|업체 장애', 'После ряда ошибок перестаём его звать на минуту. Для кодов переключаемся на второго оператора.|After several errors stop calling it for a minute. For codes switch to a second operator.|오류가 이어지면 1분간 호출을 멈춥니다. 코드는 두 번째 업체로 바꿉니다.'],
+      ['Слишком много уведомлений|Too many notifications|너무 많은 알림', 'Лимит на человека: не больше пяти обычных в день. Похожие события склеиваем: «3 новых отзыва».|A limit per person: at most five ordinary ones a day. Similar events are joined: “3 new reviews.”|1인당 하루 일반 알림 5개로 제한하고 비슷한 것은 "새 리뷰 3개"로 묶습니다.'],
+    ],
+    next: ['Как узнать, что уведомление действительно увидели?|How do you know that a notification was really seen?|알림을 실제로 봤는지 어떻게 아나요?', 'Как отправить в 9 утра по времени каждого человека?|How do you send at 9 a.m. in everybody’s own time zone?|각자의 현지 시간 오전 9시에 보내려면?'],
+  },
+  {
+    id: 'job-scheduler', title: 'Job scheduler', level: 'Hard', lesson: 3,
+    ask: 'Сделай планировщик задач: «запусти это в 9:00» и «запускай каждый час». Задач миллионы.|Design a job scheduler: “run this at 9:00” and “run this every hour.” There are millions of jobs.|작업 스케줄러를 설계하세요. "9시에 실행", "매시간 실행" 작업이 수백만 개입니다.',
+    load: { users: 100_000, actions: 100, reads: 2, bytes: 1000, years: 1 },
+    clarify: [
+      ['Насколько точным должно быть время?|How exact must the time be?|시간은 얼마나 정확해야 하나요?', 'Опоздание до 10 секунд допустимо.|Up to 10 seconds late is fine.|10초까지 늦어도 됩니다.'],
+      ['Можно ли выполнить задачу дважды?|May a job run twice?|두 번 실행해도 되나요?', 'Запуск хотя бы один раз. Опасные задачи защищает их владелец.|It runs at least once. The owner protects dangerous jobs.|최소 한 번 실행. 위험한 작업은 소유자가 보호합니다.'],
+      ['Сколько длится задача?|How long does a job take?|작업 시간은?', 'От секунды до часа.|From a second to an hour.|1초에서 1시간.'],
+      ['Что делать с пропущенными после сбоя?|What about jobs missed during an outage?|장애로 놓친 작업은?', 'Выполнить один раз, когда система вернётся.|Run them once when the system is back.|복구되면 한 번 실행합니다.'],
+    ],
+    numbers: [
+      '10 млн запусков в день, в среднем 116 в секунду.|10M runs a day, 116 per second on average.|하루 1,000만 회, 평균 초당 116회.',
+      'Люди любят ровное время: в полночь стартует 1 млн задач. За пять минут это 3 300 в секунду.|People love round times: 1M jobs start at midnight. Over five minutes that is 3,300 per second.|사람들은 정각을 좋아합니다. 자정에 100만 개면 5분 동안 초당 3,300개.',
+      'Если задача идёт 30 секунд, то при 3 300 в секунду нужно 100 000 мест для работы. Лучше размазать старт.|When a job takes 30 seconds, 3,300 per second need 100,000 slots. Spreading the start is better.|작업이 30초면 초당 3,300개에 자리 10만 개가 필요합니다. 시작을 분산하는 편이 낫습니다.',
+    ],
+    api: ['POST /jobs {key, runAt or cron, url, payload}', 'DELETE /jobs/{id}', 'GET /jobs/{id}/runs', 'jobs(id PK, next_run_at, cron, status, locked_until) INDEX(next_run_at)'],
+    contract: [
+      'Главное поле: когда запускать в следующий раз, с индексом. «Что пора?» это короткое чтение начала индекса.|The main field is the next run time, with an index. “What is due?” reads just the beginning of the index.|핵심은 다음 실행 시각과 인덱스. "지금 할 일"은 인덱스 앞부분만 읽습니다.',
+      'Каждый запуск это отдельная строка с результатом. По ней видно, что было ночью.|Every run is its own row with the result. It shows what happened at night.|실행마다 결과 행을 남깁니다. 밤에 무슨 일이 있었는지 알 수 있습니다.',
+      'Время храним в UTC, а часовой пояс человека отдельно: переход на летнее время не сломает расписание.|Time is stored in UTC and the time zone separately, so daylight saving does not break the schedule.|시간은 UTC로, 시간대는 따로 저장합니다. 서머타임에도 일정이 맞습니다.',
+    ],
+    nodes: [['phone', 'Клиент|Client|클라이언트', 0, 0], ['server', 'Jobs API', 1, 0], ['db', 'База задач|Jobs DB|작업 DB', 2, 0], ['clock', 'Планировщик|Scheduler|스케줄러', 2, 1], ['queue', 'Очередь|Queue|큐', 3, 1], ['worker', 'Обработчик|Worker|워커', 3, 0]],
+    scheme: [
+      { way: '0>1>2', tag: '09:00 report', title: 'Задача записана|The job is stored|작업 저장', text: 'Клиент получает номер. Дальше за время отвечаем мы.|The client gets an id. From now on the time is our job.|클라이언트는 번호를 받고, 이제 시간은 우리가 책임집니다.' },
+      { way: '3>2', tag: 'due now?', title: 'Кому пора|What is due|실행할 작업', text: 'Раз в секунду планировщик берёт до 1 000 задач, у которых время настало.|Once a second the scheduler takes up to 1,000 jobs whose time has come.|1초마다 시간이 된 작업을 최대 1,000개 가져옵니다.' },
+      { way: '2>3', tag: 'locked 60 s', title: 'Взять и пометить|Take and mark|가져오며 표시', text: 'SKIP LOCKED даёт двум планировщикам разные задачи. Метка со сроком спасает, если один из них упадёт.|SKIP LOCKED gives two schedulers different jobs. A mark with a time limit helps when one of them dies.|SKIP LOCKED로 두 스케줄러가 다른 작업을 받습니다. 기한 있는 표시가 장애를 대비합니다.' },
+      { way: '3>4>5', tag: 'run 5512', title: 'Работа отдельно|Work on its own|실행은 따로', text: 'Планировщик только раздаёт. Часовая задача не задерживает остальные.|The scheduler only hands out. A job of an hour does not hold up the others.|스케줄러는 나눠 주기만 합니다. 긴 작업이 다른 작업을 막지 않습니다.' },
+      { way: '5>2', tag: 'done, next 10:00', title: 'Итог и следующий раз|Result and next time|결과와 다음 시각', text: 'Обработчик пишет результат, а повторяющейся задаче ставит новое время.|The worker writes the result and gives a repeating job its next time.|워커가 결과를 쓰고 반복 작업의 다음 시각을 정합니다.' },
+    ],
+    deep: [
+      ['Обработчик умер посреди работы|A worker dies in the middle|워커가 도중에 죽으면', 'Он каждые 20 секунд продлевает метку. Метка истекла, значит задачу возьмёт другой. Поэтому запуск бывает дважды.|It renews its mark every 20 seconds. When the mark expires, somebody else takes the job. That is why a job may run twice.|20초마다 표시를 연장합니다. 만료되면 다른 워커가 가져가므로 두 번 실행될 수 있습니다.'],
+      ['Полночь|Midnight|자정 폭주', 'Разрешаем сдвиг в пределах пяти минут для тех, кому точность не важна. Срочные идут отдельной очередью.|Those who do not need exact time may be moved by up to five minutes. Urgent jobs have their own queue.|정확할 필요 없는 작업은 5분 안에서 옮기고 급한 작업은 별도 큐를 씁니다.'],
+      ['Один клиент забил всё|One client fills everything|한 고객이 독점하면', 'Лимит одновременных задач на клиента. Остальные его задачи ждут, но не мешают соседям.|A limit of parallel jobs for every client. The rest of their jobs wait without hurting the neighbors.|고객별 동시 실행 수를 제한합니다. 나머지는 이웃을 방해하지 않고 기다립니다.'],
+      ['Одной базы стало мало|One database is too small|DB 하나로 부족할 때', 'Делим задачи по номеру на 16 частей, у каждой свой планировщик. Упавшую часть подхватывает сосед.|Split jobs by id into 16 parts, each with its own scheduler. A neighbor takes over a part that fell.|작업을 ID로 16부분으로 나누고 각각 스케줄러를 둡니다. 죽은 부분은 이웃이 맡습니다.'],
+    ],
+    next: ['Задача B должна стартовать только после A и C. Как это добавить?|Job B may start only after A and C. How do you add that?|작업 B는 A와 C 뒤에만 시작해야 합니다. 어떻게 추가하나요?', 'Как остановить задачу, которая уже выполняется?|How do you stop a job that is already running?|이미 실행 중인 작업은 어떻게 멈추나요?'],
+  },
+]

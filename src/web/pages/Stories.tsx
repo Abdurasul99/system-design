@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { isDue, NOTES, type NoteBody, type Note } from '../../shared/notes.ts'
 import { checkStory, EMPTY_STORY, LONGEST, PARTS, secondsToSay, SHORTEST, THEME_IDS, type Check, type Part, type Story, type StoryIdea, type StoryReview, type Theme } from '../../shared/story.ts'
 import { api, errorCode, useApi } from '../api.ts'
+import { Saved } from '../components/practice.tsx'
 import { Icon, Missing, Notice } from '../components/ui.tsx'
 import { PREPARED, THEME_INFO, themeInfo, type Prepared } from '../content/behavioral.ts'
 import { useT } from '../i18n.tsx'
@@ -173,10 +174,6 @@ function Answer({ of, stored }: { of: Prepared; stored: AnswerNote | undefined }
       </div>
     </details>
   )
-}
-function Saved({ state }: { state: 'saved' | 'waiting' | 'failed' }) {
-  const { t } = useT()
-  return <span role="status">{state === 'failed' ? t('Нет связи: текст пока только в этом браузере.|No connection: the text is only in this browser for now.|연결이 없습니다. 글은 이 브라우저에만 있습니다.') : state === 'waiting' ? t('Сохраняю…|Saving…|저장 중…') : t('Сохраняется само.|Saved automatically.|자동으로 저장됩니다.')}</span>
 }
 
 // ---- One story ----

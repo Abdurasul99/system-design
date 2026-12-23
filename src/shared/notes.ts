@@ -1,5 +1,6 @@
 // What a person has written while practising: solutions, designs and stories. All of it is kept in one table.
 import { z } from 'zod'
+import { designSchema } from './design.ts'
 import { storySchema } from './story.ts'
 
 const text = (most: number) => z.string().max(most)
@@ -10,7 +11,7 @@ export type CodeNote = z.infer<typeof codeSchema>
 /** A prepared answer, for example "tell me about yourself" */
 export const answerSchema = z.object({ text: text(6000).default('') })
 
-export const NOTES = { code: codeSchema, story: storySchema, answer: answerSchema } as const
+export const NOTES = { code: codeSchema, design: designSchema, story: storySchema, answer: answerSchema } as const
 export type NoteKind = keyof typeof NOTES
 export type NoteBody<Kind extends NoteKind> = z.infer<(typeof NOTES)[Kind]>
 export interface Note<Body> {

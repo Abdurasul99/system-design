@@ -1,11 +1,14 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
+import { STAGES } from '../shared/design.ts'
 import { isNamed } from '../shared/jobs.ts'
 import { NOTE_KEY, NOTES, type Note, type NoteKind } from '../shared/notes.ts'
 import { nextReview } from '../shared/plan.ts'
 import { storySchema } from '../shared/story.ts'
 import { LANGS, type Account } from '../shared/types.ts'
+import { designById } from '../web/content/designs/index.ts'
 import type { Ai } from './ai/client.ts'
+import { reviewDesign } from './ai/designs.ts'
 import { reviewStory, storyIdeas } from './ai/stories.ts'
 import type { Db } from './db.ts'
 import type { JobRoutesDeps } from './jobs/routes.ts'
@@ -55,8 +58,17 @@ export function noteRoutes(app: Hono<{ Variables: { account: Account } }>, { db,
     return gone.length ? c.json({ ok: true }) : c.json({ error: 'not_found' }, 404)
   })
 
-  // ---- Stories ----
+  // ---- System design ----
   const lang = z.enum(LANGS)
+  app.post('/api/designs/review', async c => {
+    const body = z.object({ id: z.string(), stage: z.enum(STAGES), answer: z.string().max(6000), lang }).parse(await c.req.json())
+    const design = designById(body.id)
+    if (!design) return c.json({ error: 'not_found' }, 404)
+    if (!body.answer.trim()) return c.json({ error: 'empty_answer' }, 409)
+    try { return c.json(await reviewDesign(ai.for(c.var.account), design, body.stage, body.answer, body.lang, c.req.raw.signal)) } catch (error) { const failure = aiFailure(error); return c.json(failure.body, failure.status) }
+  })
+
+  // ---- Stories ----
   app.post('/api/stories/review', async c => {
     const body = z.object({ story: storySchema, lang }).parse(await c.req.json())
     if (!body.story.action.trim()) return c.json({ error: 'empty_story' }, 409)

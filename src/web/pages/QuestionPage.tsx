@@ -8,6 +8,7 @@ import { Company, Explain, formatDate, Icon, Missing, Notice } from '../componen
 import { patternFor } from '../content/algorithms.ts'
 import { lessonFor } from '../content/catalog.ts'
 import { playbookFor } from '../content/playbooks.ts'
+import { designFor } from '../content/designs/links.ts'
 import { problemFor } from '../content/problems/links.ts'
 import { CATEGORY_LABEL, useT } from '../i18n.tsx'
 import { readDraft, saveDraft } from '../progress.ts'
@@ -29,6 +30,7 @@ export function QuestionPage({ id }: { id: string }) {
   const lesson = lessonFor(question)
   const playbook = playbookFor(question.category)
   const drill = question.category === 'coding' ? problemFor(question.leetcode) : null
+  const design = designFor(question)
   const pattern = question.category === 'coding' ? patternFor(question.topics) : undefined
 
   async function act(kind: NonNullable<typeof busy>, work: () => Promise<void>) {
@@ -104,6 +106,12 @@ export function QuestionPage({ id }: { id: string }) {
                 ? t('Эту задачу можно решить прямо здесь: редактор, Python или JavaScript и тесты.|You can solve this problem right here: an editor, Python or JavaScript, and tests.|이 문제는 여기서 바로 풀 수 있습니다. 편집기, Python 또는 JavaScript, 그리고 테스트가 있습니다.')
                 : t(`Сначала разомнись на похожей задаче: «${question.leetcode!.title}». Приём тот же.|Warm up with a similar problem first: “${question.leetcode!.title}.” The technique is the same.|먼저 비슷한 문제 "${question.leetcode!.title}"로 몸을 푸세요. 기법은 같습니다.`)}</span>
               <a className="button primary" href={`#/practice/code/${drill}${question.leetcode!.same ? `?question=${question.id}` : ''}`}><Icon name="play" />{t('Решать с тестами|Solve with tests|테스트로 풀기')}</a>
+            </div>
+          )}
+          {design && (
+            <div className="empty action drill">
+              <span>{t('Похожую задачу можно разобрать по этапам, как на интервью: вопросы, числа, API, схема, сбои.|You can work through a similar problem stage by stage, as in the interview: questions, numbers, API, diagram, failures.|비슷한 문제를 면접처럼 단계별로 풀 수 있습니다. 질문, 수치, API, 구조도, 장애.')}</span>
+              <a className="button primary" href={`#/practice/design/${design}?question=${question.id}`}><Icon name="play" />{t('Решать по этапам|Solve in stages|단계별로 풀기')}</a>
             </div>
           )}
           {question.category === 'behavioral' && <StoryHint question={question.title} />}

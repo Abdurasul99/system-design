@@ -1,0 +1,115 @@
+import type { Design } from './design.ts'
+
+export const READS: Design[] = [
+  {
+    id: 'news-feed', title: 'News feed', level: 'Medium', lesson: 2,
+    ask: 'Сделай ленту новостей, как в Instagram: человек видит свежие посты тех, на кого подписан.|Design a news feed like Instagram: a person sees fresh posts of the people they follow.|인스타그램 같은 피드를 설계하세요. 팔로우한 사람의 새 글을 봅니다.',
+    load: { users: 50_000_000, actions: 0.2, reads: 50, bytes: 1000, sent: 20_000, years: 5 },
+    clarify: [
+      ['Лента по времени или по интересу?|By time or by interest?|시간순인가요, 관심순인가요?', 'По времени, умный порядок обсудим в конце.|By time; a smart order can wait until the end.|시간순. 추천 순서는 나중에 이야기합니다.'],
+      ['Сколько подписчиков у обычного человека и у звезды?|How many followers has a usual person and a star?|일반인과 스타의 팔로워 수는?', 'Обычно 200, у звезды до 50 млн.|Usually 200, a star has up to 50M.|보통 200명, 스타는 최대 5,000만 명.'],
+      ['Как быстро пост должен появиться?|How fast must a post appear?|글은 얼마나 빨리 보여야 하나요?', 'Несколько секунд задержки никого не расстроят.|A few seconds of delay are fine.|몇 초 늦어도 괜찮습니다.'],
+      ['Фото и видео входят в задачу?|Are photos and video part of the task?|사진과 영상도 포함인가요?', 'Храним отдельно, в ленте только ссылки.|They are stored elsewhere, the feed has only links.|따로 저장하고 피드에는 링크만 둡니다.'],
+    ],
+    numbers: [
+      'Постов 10 млн в день, около 116 в секунду. Открытий ленты 500 млн, около 5 800 в секунду, в пик 17 000.|10M posts a day are about 116 per second. 500M feed openings are about 5,800 per second, 17,000 at peak.|글 하루 1,000만 건, 초당 약 116건. 피드 열람 5억 건, 초당 약 5,800건, 피크 17,000건.',
+      'Разложить каждый пост по 200 лентам: 2 млрд записей в день, 23 000 в секунду. Дорого, но терпимо.|Copying every post into 200 feeds: 2 billion inserts a day, 23,000 per second. Expensive but bearable.|글을 피드 200개에 복사하면 하루 20억 건, 초당 23,000건. 비싸지만 가능합니다.',
+      'Тексты: 10 ГБ в день, 18 ТБ за пять лет. Главный объём уходит в фото, они в отдельном хранилище.|Texts: 10 GB a day, 18 TB in five years. Photos take the real space and live in their own storage.|텍스트는 하루 10GB, 5년에 18TB. 큰 용량은 사진이며 별도 저장소에 둡니다.',
+    ],
+    api: ['POST /posts {text, photoIds}', 'GET /feed?before=<postId>&limit=20', 'posts(id PK, author_id, text, created_at)', 'follows(follower_id, author_id) PK(both)', 'feed:{userId} -> [postId, ...800]'],
+    contract: [
+      'Листаем по номеру последнего поста, а не по странице: новые посты не сдвигают список.|Page by the id of the last post, not by page number: new posts do not shift the list.|페이지 번호가 아니라 마지막 글 ID로 넘깁니다. 새 글이 목록을 밀지 않습니다.',
+      'В готовой ленте лежат только номера, а сами посты читаются отдельно. Исправленный пост меняется везде.|A ready feed holds only ids and posts are read separately. An edited post changes everywhere.|준비된 피드에는 ID만 둡니다. 글을 고치면 모든 곳에 반영됩니다.',
+      'Подписки нужны в обе стороны: кого читаю я и кто читает меня. Это два индекса.|Follows are needed both ways: whom I read and who reads me. That is two indexes.|팔로우는 양방향으로 조회하므로 인덱스가 두 개 필요합니다.',
+    ],
+    nodes: [['user', 'Автор|Author|작성자', 0, 0], ['server', 'Post API', 1, 0], ['db', 'База постов|Posts DB|글 DB', 2, 0], ['queue', 'Очередь|Queue|큐', 1, 1], ['worker', 'Обработчик|Feed worker|피드 워커', 2, 1], ['cache', 'Ленты|Feed cache|피드 캐시', 3, 1], ['user', 'Читатель|Reader|독자', 3, 0]],
+    scheme: [
+      { way: '0>1>2', tag: 'post 501', title: 'Пост сохранён|The post is saved|글 저장', text: 'Автор получает ответ сразу после записи в базу. Раздача идёт потом.|The author gets the answer right after the write. Handing the post out comes later.|저장 직후 작성자에게 답합니다. 배포는 나중에 합니다.' },
+      { way: '1>3', tag: 'post 501', title: 'Задача в очередь|A task for the queue|큐에 작업 추가', text: 'Очередь принимает всплески: вечером постят втрое больше.|The queue takes the bursts: in the evening people post three times more.|저녁에 글이 세 배로 늘어도 큐가 흡수합니다.' },
+      { way: '3>4>5', tag: '200 feeds', title: 'Раздача подписчикам|Handing out to followers|팔로워에게 배포', text: 'Обработчик дописывает номер поста в готовые ленты 200 подписчиков.|A worker adds the id to the ready feeds of 200 followers.|워커가 팔로워 200명의 피드에 ID를 추가합니다.' },
+      { way: '6>5', tag: 'GET /feed', title: 'Чтение за один шаг|Reading in one step|한 번에 읽기', text: 'Лента уже готова. Осталось взять 20 номеров и сами посты.|The feed is ready. Only 20 ids and their posts have to be read.|피드가 이미 준비되어 ID 20개와 글만 읽으면 됩니다.' },
+      { way: '6>2', tag: 'star posts', tone: 'wait', title: 'Звёзды отдельно|Stars are different|스타는 따로', text: 'Пост звезды не копируем в 50 млн лент. Его подмешиваем при чтении.|A star’s post is not copied into 50M feeds. It is mixed in while reading.|스타의 글은 5,000만 피드에 복사하지 않고 읽을 때 섞습니다.' },
+    ],
+    deep: [
+      ['Собирать при записи или при чтении|Build on write or on read|쓸 때 만들까, 읽을 때 만들까', 'При записи: чтение мгновенное, но звезда создаёт 50 млн записей. При чтении: наоборот. Берём оба, граница около 100 000 подписчиков.|On write: reading is instant, but a star causes 50M inserts. On read: the opposite. Use both, with the border at about 100,000 followers.|쓸 때 만들면 읽기가 빠르지만 스타는 5,000만 건을 만듭니다. 읽을 때는 반대. 팔로워 약 10만 명을 기준으로 섞습니다.'],
+      ['Кому не готовить ленту|Who gets no ready feed|피드를 만들지 않을 사람', 'Человек не заходил месяц: его ленту не обновляем и соберём, когда он вернётся. Это экономит больше половины работы.|Somebody has been away for a month: skip their feed and build it when they return. That saves more than half of the work.|한 달간 안 온 사람의 피드는 돌아올 때 만듭니다. 작업의 절반 이상을 아낍니다.'],
+      ['Обработчик упал посередине|A worker dies halfway|워커가 중간에 죽으면', 'Сообщение придёт ещё раз. Номер поста в ленте уникален, поэтому повтор ничего не испортит.|The message comes again. A post id is unique within a feed, so a repeat does no harm.|메시지가 다시 옵니다. 피드 안의 글 ID가 유일해 반복해도 문제없습니다.'],
+      ['Пост удалили|A post is deleted|글이 삭제되면', 'Из миллионов лент его не вычищаем. При чтении номера без поста просто пропускаем.|We do not clean millions of feeds. While reading, ids without a post are skipped.|수백만 피드를 지우지 않습니다. 읽을 때 글이 없는 ID는 건너뜁니다.'],
+    ],
+    next: ['Как добавить порядок по интересу и не замедлить открытие ленты?|How do you order by interest without a slower feed?|속도를 유지하며 관심순 정렬을 넣으려면?', 'Человек отписался. Когда посты исчезнут из его ленты?|Somebody unfollows. When do the posts leave their feed?|팔로우를 끊으면 글은 언제 사라지나요?'],
+  },
+  {
+    id: 'typeahead', title: 'Search typeahead', level: 'Medium', lesson: 22,
+    ask: 'Сделай подсказки в поиске: человек набирает буквы и видит десять популярных запросов.|Design search suggestions: a person types letters and sees ten popular queries.|검색 자동 완성을 설계하세요. 글자를 입력하면 인기 검색어 10개가 보입니다.',
+    load: { users: 10_000_000, actions: 10, reads: 5, bytes: 50, years: 1 },
+    clarify: [
+      ['Сколько времени есть на ответ?|How much time is there?|응답 시간은?', '100 мс вместе с сетью, иначе человек печатает быстрее нас.|100 ms including the network, or people type faster than we answer.|네트워크 포함 100ms. 아니면 입력이 더 빠릅니다.'],
+      ['Как часто обновляются подсказки?|How often do suggestions change?|제안은 얼마나 자주 갱신되나요?', 'Раз в час, важные новости быстрее.|Once an hour, big news faster.|한 시간마다, 큰 뉴스는 더 빨리.'],
+      ['Подсказки личные или общие?|Personal or common?|개인화하나요?', 'Общие, по языку и стране.|Common, by language and country.|언어와 국가별 공통입니다.'],
+      ['Исправляем опечатки?|Do we fix typos?|오타를 고치나요?', 'В первой версии нет.|Not in the first version.|첫 버전에서는 아닙니다.'],
+    ],
+    numbers: [
+      '100 млн поисков в день. На каждый около 5 запросов подсказок: 500 млн, 5 800 в секунду, в пик 17 000.|100M searches a day with about 5 suggestion requests each: 500M, 5,800 per second, 17,000 at peak.|하루 검색 1억 건 × 요청 약 5번 = 5억 건, 초당 5,800건, 피크 17,000건.',
+      '10 млн популярных запросов, у каждого до 20 начал: 200 млн начал. По 10 номеров по 8 байт это около 16 ГБ, помещается в память.|10M popular queries with up to 20 beginnings each: 200M beginnings. Ten ids of 8 bytes for each are about 16 GB, which fits into memory.|인기 검색어 1,000만 개 × 접두어 최대 20개 = 2억 개. 각각 8바이트 ID 10개면 약 16GB로 메모리에 들어갑니다.',
+      'Журнал запросов: 5 ГБ в день. Его читают только ночью и раз в час.|The log of queries: 5 GB a day. It is only read by the hourly job.|검색 로그는 하루 5GB. 시간별 작업만 읽습니다.',
+    ],
+    api: ['GET /suggest?q=sys&lang=en -> ["system design", ...]', 'Cache-Control: max-age=300', 'prefix:en:sys -> [id1, ... id10]', 'query_counts(query, lang, hour, count)'],
+    contract: [
+      'Для каждого начала слова список из десяти ответов уже готов. При запросе ничего не считаем.|For every beginning the ten answers are ready. Nothing is computed at request time.|접두어마다 답 10개를 미리 준비합니다. 요청 때 계산하지 않습니다.',
+      'Браузер ждёт 100 мс тишины перед запросом и помнит ответы: половина запросов не уходит вообще.|The browser waits for 100 ms of silence and remembers answers: half of the requests are never sent.|브라우저는 100ms 멈춤을 기다리고 답을 기억합니다. 요청 절반이 사라집니다.',
+      'Ответ одинаковый для всех, поэтому его можно отдать прямо из CDN.|The answer is the same for everybody, so a CDN can serve it.|모두에게 같은 답이라 CDN이 바로 줄 수 있습니다.',
+    ],
+    nodes: [['browser', 'Браузер|Browser|브라우저', 0, 0], ['globe', 'CDN', 1, 0], ['server', 'Suggest API', 2, 0], ['cache', 'Память|Prefix memory|접두어 메모리', 3, 0], ['page', 'Журнал|Query log|검색 로그', 0, 1], ['worker', 'Пересчёт|Hourly job|시간별 작업', 3, 1]],
+    scheme: [
+      { way: '0>1', tag: 'q=sys', title: 'Три буквы|Three letters|세 글자', text: 'Запрос уходит после короткой паузы, а не на каждую букву.|The request leaves after a short pause, not on every letter.|글자마다가 아니라 잠시 멈춘 뒤 요청합니다.' },
+      { way: '1>2', tag: 'miss', tone: 'wait', title: 'Редкое начало идёт дальше|A rare beginning goes on|드문 접두어', text: 'Частые начала отвечает CDN рядом с человеком, до нас доходит малая часть.|Frequent beginnings are answered by the CDN near the person; only a small part reaches us.|흔한 접두어는 가까운 CDN이 답하고 일부만 우리에게 옵니다.' },
+      { way: '2>3', tag: 'prefix:sys', title: 'Готовый список|A ready list|준비된 목록', text: 'Одно чтение по ключу из памяти, около миллисекунды.|One read by key from memory, about a millisecond.|메모리에서 키로 한 번 읽습니다. 약 1ms.' },
+      { way: '0>4', tag: 'searched', title: 'Поиск записан|The search is logged|검색 기록', text: 'Когда человек выбрал запрос, он попадает в журнал. Это не задерживает ответ.|When a person chooses a query, it goes to the log. The answer does not wait for it.|선택한 검색어를 로그에 남깁니다. 응답은 기다리지 않습니다.' },
+      { way: '4>5>3', tag: 'top 10', title: 'Раз в час пересчёт|Counted every hour|매시간 집계', text: 'Задача считает популярность, строит новые списки и подменяет старые целиком.|The job counts popularity, builds new lists and swaps them in as a whole.|인기도를 세어 새 목록을 만들고 통째로 교체합니다.' },
+    ],
+    deep: [
+      ['Дерево букв или таблица начал|A trie or a table of beginnings|트라이 또는 접두어 표', 'Дерево экономит память, но живёт внутри процесса. Таблицу «начало → список» проще делить и обновлять.|A trie saves memory but lives inside a process. A table “beginning → list” is easier to split and refresh.|트라이는 메모리를 아끼지만 프로세스 안에 있습니다. 표는 나누고 갱신하기 쉽습니다.'],
+      ['Новость разлетелась за минуты|News spreads in minutes|몇 분 만에 퍼진 뉴스', 'Рядом с часовым счётом держим маленький поток за последние пять минут и смешиваем оба списка.|Next to the hourly count keep a small stream of the last five minutes and mix both lists.|시간별 집계 옆에 최근 5분 흐름을 두고 두 목록을 섞습니다.'],
+      ['Плохие подсказки|Bad suggestions|부적절한 제안', 'Список запрещённого проверяем и при построении, и при ответе: убрать подсказку нужно сразу.|A block list is checked while building and while answering: a suggestion has to go at once.|금지 목록을 만들 때와 답할 때 모두 확인합니다. 즉시 지울 수 있어야 합니다.'],
+      ['Сервис подсказок упал|The service is down|서비스 장애', 'Поле поиска работает без подсказок. Их ошибка никогда не должна мешать самому поиску.|The search box works without suggestions. Their failure must never stop the search itself.|제안 없이도 검색은 됩니다. 제안 오류가 검색을 막으면 안 됩니다.'],
+    ],
+    next: ['Как добавить личные подсказки из истории человека?|How would you add suggestions from a person’s own history?|개인 검색 기록 제안을 어떻게 더하나요?', 'Как это работает для корейского, где буквы складываются в слоги?|How does it work for Korean, where letters form syllables?|자모가 음절로 합쳐지는 한국어는 어떻게 처리하나요?'],
+  },
+  {
+    id: 'video-platform', title: 'Video platform', level: 'Hard', lesson: 14,
+    ask: 'Сделай загрузку и просмотр видео, как в YouTube.|Design uploading and watching videos, like YouTube.|유튜브처럼 영상을 올리고 보는 서비스를 설계하세요.',
+    load: { users: 50_000_000, actions: 0.01, reads: 500, bytes: 200_000_000, sent: 50_000_000, years: 1 },
+    clarify: [
+      ['Какого размера видео?|How big are the videos?|영상 크기는?', 'Обычно до 10 минут, в среднем 200 МБ вместе со всеми копиями качества.|Usually up to 10 minutes, 200 MB on average with all quality versions.|보통 10분 이내, 모든 화질을 합쳐 평균 200MB.'],
+      ['Как скоро видео должно стать доступным?|How soon must a video be ready?|언제 볼 수 있어야 하나요?', 'За несколько минут, а не мгновенно.|Within minutes, not instantly.|즉시가 아니라 몇 분 안에.'],
+      ['Где зрители?|Where are the viewers?|시청자는 어디 있나요?', 'По всему миру, со слабой связью тоже.|All over the world, also on weak connections.|전 세계, 느린 연결도 포함.'],
+      ['Комментарии и рекомендации входят?|Are comments and recommendations included?|댓글과 추천도 포함인가요?', 'Нет, только загрузка, просмотр и счётчик.|No, only uploading, watching and the view count.|아니요. 업로드, 시청, 조회 수만.'],
+    ],
+    numbers: [
+      '500 000 загрузок в день, около 6 в секунду. Просмотров 250 млн, около 2 900 стартов в секунду.|500,000 uploads a day are about 6 per second. 250M views are about 2,900 starts per second.|하루 업로드 50만 건, 초당 약 6건. 조회 2억 5,000만 건, 초당 약 2,900건 시작.',
+      'Место: 500 000 × 200 МБ = 100 ТБ в день. Это файлы, а не база.|Space: 500,000 × 200 MB = 100 TB a day. That is for files, not for a database.|저장: 50만 × 200MB = 하루 100TB. DB가 아니라 파일 저장소입니다.',
+      'Просмотр в среднем берёт 50 МБ: 250 млн это 12 500 ТБ в день. Без CDN такой трафик не раздать.|A view takes 50 MB on average: 250M views are 12,500 TB a day. Without a CDN this cannot be served.|시청당 평균 50MB × 2억 5,000만 = 하루 12,500TB. CDN 없이는 불가능합니다.',
+    ],
+    api: ['POST /videos -> {id, uploadUrl}', 'PUT <uploadUrl> (parts of 8 MB)', 'GET /videos/{id} -> {status, playlistUrl}', 'videos(id PK, owner_id, status, duration, created_at)'],
+    contract: [
+      'Файл идёт прямо в хранилище по временной ссылке. Наши серверы не пропускают через себя гигабайты.|The file goes straight to storage with a temporary link. Our servers do not carry gigabytes.|파일은 임시 링크로 저장소에 바로 올립니다. 서버가 GB를 나르지 않습니다.',
+      'Загрузка по частям: оборвалась связь, повторяем одну часть, а не всё видео.|Upload in parts: when the connection breaks, one part is repeated, not the whole video.|나눠서 올립니다. 끊기면 한 조각만 다시 보냅니다.',
+      'У видео есть статус: загружается, обрабатывается, готово, ошибка. Страница показывает его честно.|A video has a status: uploading, processing, ready, failed. The page shows it honestly.|영상에는 상태가 있습니다. 업로드 중, 처리 중, 준비됨, 실패.',
+    ],
+    nodes: [['user', 'Автор|Author|작성자', 0, 1], ['server', 'Video API', 1, 0], ['bucket', 'Хранилище|File storage|파일 저장소', 1, 1], ['queue', 'Очередь|Queue|큐', 1, 2], ['worker', 'Обработчик|Video worker|영상 워커', 2, 2], ['globe', 'CDN', 2, 1], ['user', 'Зритель|Viewer|시청자', 3, 1]],
+    scheme: [
+      { way: '0>1', tag: 'POST /videos', title: 'Разрешение на загрузку|Permission to upload|업로드 허가', text: 'API создаёт запись и даёт временную ссылку в хранилище.|The API creates a record and gives a temporary link to the storage.|API가 레코드를 만들고 저장소 임시 링크를 줍니다.' },
+      { way: '0>2', tag: '25 parts', title: 'Файл мимо серверов|The file goes around the servers|서버를 거치지 않는 파일', text: 'Телефон отправляет части прямо в хранилище.|The phone sends the parts straight to the storage.|휴대폰이 조각을 저장소로 바로 보냅니다.' },
+      { way: '2>3>4', tag: 'video 88', title: 'Обработка в фоне|Processing in the background|백그라운드 처리', text: 'Обработчик режет видео на куски по 4 секунды и делает качество от 240p до 1080p.|A worker cuts the video into pieces of 4 seconds in qualities from 240p to 1080p.|워커가 4초 조각으로 나누고 240p~1080p로 변환합니다.' },
+      { way: '4>2', tag: 'ready', title: 'Копии сохранены|The versions are saved|변환본 저장', text: 'Когда готовы все куски, статус меняется на «готово».|When all the pieces are there, the status becomes “ready.”|모든 조각이 준비되면 상태가 "준비됨"이 됩니다.' },
+      { way: '2>5>6', tag: '720p, piece 1', title: 'Просмотр из CDN|Watching from the CDN|CDN에서 시청', text: 'Плеер сам выбирает качество для каждого куска: связь ухудшилась, следующий кусок легче.|The player picks the quality piece by piece: on a weaker connection the next one is lighter.|플레이어가 조각마다 화질을 고릅니다. 연결이 나빠지면 더 가벼운 조각을 받습니다.' },
+    ],
+    deep: [
+      ['Обрабатывать целиком или кусками|Whole video or pieces|통째로 또는 조각으로', 'Куски по минуте обрабатывают 20 машин сразу, час видео готов за минуты. Цена: нужно собрать всё обратно и следить за порядком.|Pieces of a minute run on 20 machines at once, and an hour of video is ready in minutes. The price: joining them in the right order.|1분 조각을 20대가 동시에 처리하면 1시간 영상도 몇 분. 대신 순서대로 합쳐야 합니다.'],
+      ['Редкие видео|Rarely watched videos|드물게 보는 영상', '90 процентов просмотров приходится на малую часть видео. Остальные держим только в дешёвом хранилище, без копий в CDN.|90 percent of views go to a small part of the videos. The rest stays in cheap storage without copies in the CDN.|조회의 90%가 소수 영상에 몰립니다. 나머지는 저렴한 저장소에만 둡니다.'],
+      ['Обработчик упал|A worker dies|워커 장애', 'Задача вернётся в очередь. Готовые куски не переделываем: имя файла зависит от видео, куска и качества.|The task returns to the queue. Finished pieces are not redone: the file name follows from video, piece and quality.|작업이 큐로 돌아옵니다. 파일 이름이 영상, 조각, 화질로 정해져 완료된 조각은 다시 하지 않습니다.'],
+      ['Счётчик просмотров|The view count|조회 수', 'Не пишем в базу на каждый просмотр. Копим в памяти и сохраняем сумму раз в несколько секунд.|Do not write to the database for every view. Add up in memory and save the sum every few seconds.|조회마다 DB에 쓰지 않고 메모리에 모아 몇 초마다 합계를 저장합니다.'],
+    ],
+    next: ['Премьера: миллион человек открывает видео в одну минуту. Что подготовишь заранее?|A premiere: a million people open a video in one minute. What do you prepare?|첫 공개 때 100만 명이 1분 안에 엽니다. 무엇을 준비하나요?', 'Как не дать скачать платное видео по ссылке из CDN?|How do you protect a paid video from being shared by its CDN link?|유료 영상의 CDN 링크 공유는 어떻게 막나요?'],
+  },
+]

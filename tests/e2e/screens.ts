@@ -43,9 +43,14 @@ async function start() {
   await post('PUT', '/api/notes/story/s-0000000b', { title: `averylongword${'x'.repeat(80)}`, themes: ['conflict', 'pushback', 'feedback'], situation: 'We argued.', action: 'We talked and we decided.', result: 'Fine.' })
   await post('PUT', '/api/notes/answer/about-me', { text: 'Backend developer. '.repeat(10) })
   for (const key of ['story/s-0000000a', 'answer/about-me']) await post('POST', `/api/notes/${key}/review`, { success: false })
+  await post('PUT', '/api/notes/design/url-shortener', { answers: { clarify: `A long word ${'x'.repeat(90)}` }, ticked: ['clarify:0', 'numbers:1'], shown: ['clarify', 'numbers', 'contract', 'scheme', 'deep'], score: 74 })
+  await post('POST', '/api/notes/design/url-shortener/review', { success: true })
+  await post('PUT', '/api/notes/design/chat', { ticked: ['clarify:0', 'clarify:1', 'clarify:2'], shown: ['clarify'] })
   await site.db.query("UPDATE notes SET due_at = now() - interval '1 hour'")
   const byHand = await post('POST', '/api/jobs/applications', { company: 'A company with a very long name and averyverylongunbreakablewordinsideit', title: 'Senior Backend Engineer, Payments and Platform Infrastructure (Remote)' })
   await post('PUT', `/api/jobs/applications/${byHand.id}`, { status: 'interview', note: 'Friday 15:00' })
+  /** The model answer stays open once somebody has looked at it. */
+  const compare = async (page: Page) => { if (await page.locator('.stage-answer .primary').count()) await page.locator('.stage-answer .primary').click() }
   const step = (index: number) => (page: Page) => page.locator('.steps button').nth(index).click()
   screens = {
     'a new person': [['welcome', ''], ['position and date', '', page => page.locator('.company-card').first().click()], ['assistant', 'learn', page => page.locator('.ask-ai').click()], ['no interviews', 'practice/interviews'], ['no solutions', 'practice'], ['no CV', 'jobs'], ['own account', 'account']],
@@ -66,6 +71,18 @@ async function start() {
       ['wrong calls', 'practice/code/lru-cache', async page => { await solve(page, 'class LRUCache { get() { return 5 } put() {} }'); await page.locator('.verdict.bad').waitFor() }],
       ['a solved problem', 'practice/code/jump-game', async page => { await solve(page, problemById('jump-game')!.js); await page.locator('.solved > p b').waitFor() }],
       ['missing problem', 'practice/code/nothing'],
+    ],
+    design: [
+      ['problems', 'practice/design'],
+      ['first stage', 'practice/design/notifications'],
+      ['numbers', 'practice/design/video-platform', async page => { await step(1)(page); await compare(page); await page.locator('.model summary').click() }],
+      ['wrong number', 'practice/design', page => page.locator('.calculator input').first().fill('many')],
+      ['calls and tables', 'practice/design/job-scheduler', async page => { await step(2)(page); await compare(page) }],
+      ['diagram', 'practice/design/news-feed', async page => { await step(3)(page); await compare(page) }],
+      ['checked by the AI', 'practice/design/kv-store', async page => { await step(4)(page); await page.locator('.stage-answer textarea').fill(`A ring ${'x'.repeat(90)}`); await page.locator('.stage-answer .secondary').click(); await page.locator('.story-review').waitFor() }],
+      ['unfinished result', 'practice/design/chat', step(5)],
+      ['finished', 'practice/design/url-shortener', page => page.locator('.design-result > .links button').click()],
+      ['missing design', 'practice/design/nothing'],
     ],
     stories: [
       ['bank', 'practice/stories', async page => { for (const summary of await page.locator('.themes summary').all()) await summary.click() }],

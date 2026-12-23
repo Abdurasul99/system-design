@@ -1,0 +1,115 @@
+import type { Design } from './design.ts'
+
+export const WARMUP: Design[] = [
+  {
+    id: 'url-shortener', title: 'URL shortener', level: 'Easy', lesson: 2,
+    ask: 'Сделай сервис коротких ссылок, как bit.ly: человек вставляет длинный адрес и получает короткий.|Design a service like bit.ly: a person pastes a long address and gets a short one.|bit.ly 같은 서비스를 설계하세요. 긴 주소를 넣으면 짧은 주소를 줍니다.',
+    load: { users: 10_000_000, actions: 0.1, reads: 100, bytes: 500, years: 5 },
+    clarify: [
+      ['Сколько новых ссылок и переходов в день?|How many new links and visits a day?|하루에 새 링크와 방문은 얼마나 되나요?', '1 млн новых ссылок, 100 переходов на каждую.|1M new links, 100 visits for each.|새 링크 100만 개, 링크당 방문 100번.'],
+      ['Ссылка живёт вечно?|Do links live forever?|링크는 영원한가요?', 'Пять лет, владелец может задать срок раньше.|Five years; the owner may set an earlier date.|5년이며 소유자가 더 짧게 정할 수 있습니다.'],
+      ['Можно ли выбрать своё имя ссылки?|Can people choose their own name?|원하는 이름을 고를 수 있나요?', 'Да, если оно свободно.|Yes, when it is free.|비어 있으면 가능합니다.'],
+      ['Нужна ли статистика переходов?|Do we need visit statistics?|방문 통계가 필요한가요?', 'Да, но она может отставать на минуту.|Yes, but it may be a minute late.|필요하지만 1분 늦어도 됩니다.'],
+    ],
+    numbers: [
+      'Запись: 1 млн в день, это около 12 в секунду. Одна база справится легко.|Writes: 1M a day is about 12 per second. One database handles that easily.|쓰기: 하루 100만 건은 초당 약 12건. DB 하나로 충분합니다.',
+      'Чтение: в 100 раз больше, около 1 200 в секунду, в пик 3 500. Поэтому главное здесь чтение.|Reads: 100 times more, about 1,200 per second, 3,500 at peak. So reading is what matters.|읽기: 100배, 초당 약 1,200건, 피크 3,500건. 핵심은 읽기입니다.',
+      'Семь знаков из 62 букв и цифр дают 3,5 триллиона ссылок. За пять лет понадобится 1,8 млрд.|Seven characters out of 62 letters and digits give 3.5 trillion links. Five years need 1.8 billion.|62가지 문자 7자리면 3.5조 개. 5년에 필요한 것은 18억 개입니다.',
+    ],
+    api: ['POST /links {url, name?, expiresAt?} -> 201 {code}', 'GET /{code} -> 302 Location: <url>', 'links(code PK, url, owner_id, expires_at)'],
+    contract: [
+      'Ключ таблицы: сам короткий код. Переход это поиск одной строки по ключу.|The key of the table is the short code. A visit is a lookup of one row by key.|테이블 키는 짧은 코드. 방문은 키로 한 행을 찾는 일입니다.',
+      'Ответ 302, а не 301: иначе браузер запомнит адрес и мы не увидим следующие переходы.|Answer 302, not 301: otherwise the browser remembers the address and we never see the next visits.|301이 아니라 302로 답합니다. 301이면 브라우저가 기억해 다음 방문을 셀 수 없습니다.',
+      'Свободность имени проверяет уникальный ключ в базе, а не отдельный запрос перед записью.|A free name is guaranteed by the unique key, not by a separate check before writing.|이름 중복은 미리 조회하지 말고 DB의 유일 키로 막습니다.',
+    ],
+    nodes: [['browser', 'Браузер|Browser|브라우저', 0, 1], ['server', 'Link API', 1, 1], ['cache', 'Кэш|Cache|캐시', 2, 0], ['db', 'База ссылок|Links DB|링크 DB', 2, 1], ['queue', 'Очередь|Click queue|클릭 큐', 2, 2], ['chart', 'Статистика|Stats worker|통계 워커', 3, 2]],
+    scheme: [
+      { way: '1>3', tag: 'code aZ3k9Qx', title: 'Создать ссылку|Create a link|링크 생성', text: 'Сервис берёт следующий свободный номер, превращает его в семь знаков и пишет строку в базу.|The service takes the next free number, turns it into seven characters and writes a row.|서비스가 다음 번호를 받아 7자리로 바꾸고 DB에 저장합니다.' },
+      { way: '0>1', tag: 'GET /aZ3k9Qx', title: 'Переход|A visit|방문', text: 'Браузер открывает короткий адрес. Ответ нужен за десятки миллисекунд.|The browser opens the short address. The answer has to come within tens of milliseconds.|브라우저가 짧은 주소를 엽니다. 수십 ms 안에 답해야 합니다.' },
+      { way: '1>2', tag: 'hit 95%', title: 'Сначала кэш|Cache first|캐시 먼저', text: 'Популярные ссылки лежат в памяти. Адрес почти не меняется, поэтому кэш здесь безопасен.|Popular links stay in memory. An address hardly ever changes, so a cache is safe here.|인기 링크는 메모리에 둡니다. 주소는 거의 바뀌지 않아 캐시가 안전합니다.' },
+      { way: '1>3', tag: 'miss 5%', tone: 'wait', title: 'Промах идёт в базу|A miss goes to the database|없으면 DB로', text: 'Редкую ссылку читаем по ключу из базы и кладём в кэш на сутки.|A rare link is read by key from the database and put into the cache for a day.|드문 링크는 DB에서 키로 읽어 하루 동안 캐시에 둡니다.' },
+      { way: '1>4>5', tag: 'click', title: 'Статистика отдельно|Statistics on the side|통계는 따로', text: 'Событие перехода уходит в очередь. Человек не ждёт, пока его посчитают.|The visit goes to a queue. The person does not wait to be counted.|방문 이벤트는 큐로 보냅니다. 사용자는 집계를 기다리지 않습니다.' },
+    ],
+    deep: [
+      ['Код: счётчик или хеш?|Code: counter or hash?|코드: 카운터 또는 해시?', 'Счётчик не даёт повторов, но номера легко перебрать: перемешай их. Хеш проще, но при совпадении нужна новая попытка.|A counter never repeats, but numbers are easy to guess: shuffle them. A hash is simpler but needs a retry on a collision.|카운터는 중복이 없지만 추측하기 쉬우니 섞어야 합니다. 해시는 간단하지만 충돌 시 재시도가 필요합니다.'],
+      ['Где брать номера без узкого места|Numbers without a bottleneck|병목 없는 번호 발급', 'Каждый сервер берёт сразу пачку в 1 000 номеров. Упал сервер, пачка пропала, и это не страшно.|Every server takes a block of 1,000 numbers. When it crashes the block is lost, and that is fine.|서버마다 번호 1,000개를 묶음으로 받습니다. 서버가 죽어 묶음을 잃어도 괜찮습니다.'],
+      ['Очень популярная ссылка|A very popular link|매우 인기 있는 링크', 'Один ключ читают 50 000 раз в секунду. Держим его ещё и в памяти самих серверов на пару секунд.|One key is read 50,000 times a second. Keep it for a few seconds in the memory of the servers too.|한 키를 초당 5만 번 읽습니다. 서버 자체 메모리에도 몇 초간 둡니다.'],
+      ['Кэш упал|The cache is down|캐시 장애', 'Вся нагрузка идёт в базу. Нужны реплики чтения и ограничение запросов, чтобы база не легла следом.|All the load goes to the database. Read replicas and a request limit keep it from falling next.|모든 부하가 DB로 갑니다. 읽기 복제본과 요청 제한으로 DB를 지킵니다.'],
+    ],
+    next: ['Как удалить ссылку на мошеннический сайт так, чтобы она перестала работать сразу?|How do you take down a link to a scam site so that it stops at once?|사기 사이트 링크를 즉시 막으려면?', 'Что изменится, если половина людей в Азии, а половина в Европе?|What changes when half of the people are in Asia and half in Europe?|사용자 절반이 아시아, 절반이 유럽이라면 무엇이 달라지나요?'],
+  },
+  {
+    id: 'rate-limiter', title: 'Rate limiter', level: 'Medium', lesson: 28,
+    ask: 'Наш API перегружают отдельные клиенты. Сделай ограничитель: не больше 100 запросов в минуту на клиента.|Some clients overload our API. Design a limiter: at most 100 requests a minute per client.|일부 클라이언트가 API를 과부하시킵니다. 클라이언트당 분당 100건으로 제한하세요.',
+    load: { users: 1_000_000, actions: 1000, reads: 1, bytes: 100, years: 0 },
+    clarify: [
+      ['По чему узнаём клиента?|How do we recognize a client?|클라이언트를 무엇으로 구분하나요?', 'По ключу API, а без ключа по адресу IP.|By the API key, and by IP address without one.|API 키로, 없으면 IP 주소로.'],
+      ['Лимит точный или примерный?|Is the limit exact or approximate?|제한은 정확해야 하나요?', 'Ошибка в пару процентов допустима.|A few percent off is fine.|몇 퍼센트 오차는 괜찮습니다.'],
+      ['Один сервер или много?|One server or many?|서버는 하나인가요?', 'Двадцать серверов, лимит общий на всех.|Twenty servers share one limit.|서버 20대가 하나의 제한을 공유합니다.'],
+      ['Что делать, если ограничитель сломался?|What if the limiter itself breaks?|제한기가 고장 나면?', 'Пропускать запросы: сайт важнее лимита.|Let requests through: the site matters more than the limit.|요청을 통과시킵니다. 제한보다 서비스가 중요합니다.'],
+    ],
+    numbers: [
+      '1 млн клиентов по 1 000 запросов: 1 млрд в день, около 11 600 в секунду, в пик 35 000.|1M clients with 1,000 requests: 1 billion a day, about 11,600 per second, 35,000 at peak.|클라이언트 100만 × 1,000건 = 하루 10억, 초당 약 11,600건, 피크 35,000건.',
+      'Память: 1 млн счётчиков по 100 байт это 100 МБ. Помещается в один Redis.|Memory: 1M counters of 100 bytes are 100 MB. That fits into one Redis.|메모리: 카운터 100만 개 × 100바이트 = 100MB. Redis 하나에 들어갑니다.',
+      'Проверка добавляется к каждому запросу, поэтому она должна занимать 1-2 мс.|The check is added to every request, so it has to take 1-2 ms.|모든 요청에 추가되므로 검사는 1~2ms여야 합니다.',
+    ],
+    api: ['429 Too Many Requests', 'Retry-After: 12', 'X-RateLimit-Remaining: 0', 'counter key: limit:{client}:{minute} -> 57, TTL 2 min'],
+    contract: [
+      'Отказ это 429 и Retry-After: клиент знает, когда вернуться, и не долбит повторно.|A refusal is 429 with Retry-After: the client knows when to come back and does not hammer.|거절은 429와 Retry-After. 클라이언트가 언제 다시 올지 압니다.',
+      'В ключ входит клиент и минута, у ключа есть срок жизни. Старые счётчики исчезают сами.|The key holds the client and the minute and has a lifetime. Old counters disappear by themselves.|키에 클라이언트와 분을 넣고 수명을 둡니다. 오래된 카운터는 저절로 사라집니다.',
+      'Правила лимитов лежат в настройках: у платного клиента 1 000, у бесплатного 100.|The limits live in settings: 1,000 for a paying client, 100 for a free one.|제한 규칙은 설정에 둡니다. 유료 1,000건, 무료 100건.',
+    ],
+    nodes: [['phone', 'Клиент|Client|클라이언트', 0, 1], ['gateway', 'Шлюз|Gateway|게이트웨이', 1, 1], ['cache', 'Redis', 2, 0], ['server', 'Серверы API|API servers|API 서버', 2, 1], ['page', 'Правила|Limit rules|제한 규칙', 2, 2]],
+    scheme: [
+      { way: '0>1', tag: 'GET /orders', title: 'Запрос приходит в шлюз|The request reaches the gateway|게이트웨이 도착', text: 'Проверяем на входе: лишний запрос не должен тратить силы серверов.|The check stands at the entrance: an extra request must not cost the servers anything.|입구에서 검사합니다. 초과 요청이 서버 자원을 쓰면 안 됩니다.' },
+      { way: '4>1', tag: '100 / min', title: 'Шлюз знает правила|The gateway knows the rules|규칙 확인', text: 'Правила загружены в память и обновляются раз в минуту.|The rules are in memory and are refreshed once a minute.|규칙은 메모리에 두고 1분마다 갱신합니다.' },
+      { way: '1>2', tag: 'INCR -> 57', title: 'Один общий счётчик|One shared counter|공유 카운터', text: 'INCR прибавляет и сразу возвращает число. Два сервера не смогут прочитать одно и то же старое значение.|INCR adds and returns the number in one step. Two servers cannot read the same old value.|INCR은 더하고 바로 값을 돌려줍니다. 두 서버가 같은 옛 값을 읽을 수 없습니다.' },
+      { way: '1>3', tag: '57 <= 100', title: 'Лимит не достигнут|Under the limit|제한 이내', text: 'Запрос идёт дальше, клиент ничего не заметил.|The request goes on, the client notices nothing.|요청이 그대로 전달됩니다.' },
+      { way: '1>0', tag: '429', tone: 'fail', title: 'Лимит превышен|Over the limit|제한 초과', text: 'На 101-м запросе шлюз отвечает сам, серверы об этом не узнают.|On request 101 the gateway answers by itself, the servers never hear of it.|101번째 요청은 게이트웨이가 바로 거절합니다.' },
+    ],
+    deep: [
+      ['Окно по минутам и его дыра|The minute window and its hole|분 단위 창의 허점', '100 запросов в 11:59:59 и ещё 100 в 12:00:00: за секунду прошло 200. Скользящее окно учитывает долю прошлой минуты.|100 requests at 11:59:59 and 100 at 12:00:00: 200 in a second. A sliding window counts part of the previous minute.|11:59:59에 100건, 12:00:00에 100건이면 1초에 200건. 슬라이딩 창은 이전 분의 일부를 셉니다.'],
+      ['Ведро с жетонами|Token bucket|토큰 버킷', 'Жетоны капают с постоянной скоростью, короткий всплеск разрешён. Хранить надо два числа: остаток и время.|Tokens drip at a steady rate and a short burst is allowed. Two numbers are stored: what is left and the time.|토큰이 일정하게 채워져 짧은 폭주를 허용합니다. 남은 수와 시각 두 값만 저장합니다.'],
+      ['Redis не отвечает|Redis does not answer|Redis 무응답', 'Ждём не дольше 5 мс и пропускаем запрос. Для входа по паролю наоборот: лучше отказать.|Wait 5 ms at most and let the request through. For password logins do the opposite: refuse.|최대 5ms 기다린 뒤 통과시킵니다. 비밀번호 로그인은 반대로 거절합니다.'],
+      ['Один Redis стал мал|One Redis is too small|Redis 하나로 부족할 때', 'Делим счётчики по клиенту: все запросы одного клиента попадают на один узел, и счёт остаётся верным.|Split counters by client: all requests of a client reach one node, so the count stays right.|클라이언트별로 나눕니다. 한 클라이언트는 한 노드로 가므로 값이 정확합니다.'],
+    ],
+    next: ['Как ограничить не число запросов, а их стоимость, если один отчёт тяжелее тысячи простых?|How would you limit cost instead of count when one report is heavier than a thousand simple calls?|보고서 하나가 단순 요청 천 개보다 무겁다면 비용으로 어떻게 제한하나요?', 'Клиент жалуется, что его режут раньше ста. Как ты это проверишь?|A client says they are cut off before one hundred. How do you check?|100건 전에 막힌다는 불만은 어떻게 확인하나요?'],
+  },
+  {
+    id: 'leaderboard', title: 'Leaderboard', level: 'Easy', lesson: 2,
+    ask: 'Сделай таблицу лидеров для игры: первая сотня и место любого игрока.|Design a leaderboard for a game: the top hundred and the place of any player.|게임 순위표를 설계하세요. 상위 100명과 각 플레이어의 순위입니다.',
+    load: { users: 5_000_000, actions: 10, reads: 5, bytes: 100, years: 1 },
+    clarify: [
+      ['Как быстро результат должен попасть в таблицу?|How fast must a result appear?|결과는 얼마나 빨리 반영되나요?', 'За секунду.|Within a second.|1초 안에.'],
+      ['Счёт за всё время или за неделю?|All time or a week?|전체 기간인가요, 주간인가요?', 'Обе таблицы, недельная обнуляется в понедельник.|Both; the weekly one starts again on Monday.|둘 다. 주간은 월요일에 초기화됩니다.'],
+      ['Нужно ли место игрока, который далеко от вершины?|Is the place of a player far from the top needed?|하위 플레이어의 순위도 필요한가요?', 'Да, и пять соседей сверху и снизу.|Yes, with five neighbors above and below.|네, 위아래 이웃 5명과 함께.'],
+      ['Что при равных очках?|What about equal scores?|동점이면?', 'Выше тот, кто набрал их раньше.|The earlier one stands higher.|먼저 달성한 사람이 위입니다.'],
+    ],
+    numbers: [
+      '5 млн игроков по 10 игр: 50 млн результатов в день, около 580 в секунду, в пик 1 700.|5M players with 10 games: 50M results a day, about 580 per second, 1,700 at peak.|플레이어 500만 × 10판 = 하루 5,000만 건, 초당 약 580건, 피크 1,700건.',
+      'Таблицу смотрят в пять раз чаще: около 2 900 чтений в секунду.|The table is read five times more often: about 2,900 per second.|순위표 조회는 5배, 초당 약 2,900건.',
+      '5 млн строк по 100 байт это 500 МБ: вся таблица живёт в памяти одного сервера.|5M entries of 100 bytes are 500 MB: the whole table fits into the memory of one server.|500만 × 100바이트 = 500MB. 순위표 전체가 서버 한 대 메모리에 들어갑니다.',
+    ],
+    api: ['POST /games/{id}/result {score}', 'GET /leaderboard?period=week&top=100', 'GET /leaderboard/me -> {place, neighbors}', 'ZADD board:week42 9120 player:77'],
+    contract: [
+      'Структура: отсортированное множество. Добавить и узнать место можно за log n шагов.|The structure is a sorted set. Adding and finding a place take log n steps.|자료구조는 정렬된 집합. 추가와 순위 조회가 log n입니다.',
+      'Ключ содержит неделю: новая неделя это новый ключ, обнулять ничего не надо.|The key holds the week: a new week is a new key, nothing has to be cleared.|키에 주차를 넣습니다. 새 주는 새 키이므로 지울 필요가 없습니다.',
+      'Каждый результат пишется и в базу. Память можно собрать из неё заново.|Every result is also written to a database. Memory can be rebuilt from it.|모든 결과는 DB에도 저장합니다. 메모리는 여기서 다시 만들 수 있습니다.',
+    ],
+    nodes: [['phone', 'Игра|Game|게임', 0, 1], ['server', 'Score API', 1, 1], ['db', 'База игр|Results DB|결과 DB', 2, 0], ['cache', 'Redis', 2, 1], ['user', 'Игроки|Players DB|플레이어 DB', 2, 2]],
+    scheme: [
+      { way: '0>1', tag: 'score 9120', title: 'Игра окончена|The game ends|게임 종료', text: 'Сервис проверяет, что такой результат возможен: очкам из телефона верить нельзя.|The service checks that such a result is possible: a score sent by a phone cannot be trusted.|가능한 점수인지 확인합니다. 휴대폰이 보낸 점수는 믿을 수 없습니다.' },
+      { way: '1>2', tag: 'INSERT', title: 'Сначала надёжно|Safe first|먼저 안전하게', text: 'Результат записан в базу. Теперь он не пропадёт.|The result is in the database and cannot get lost.|결과를 DB에 저장해 잃지 않습니다.' },
+      { way: '1>3', tag: 'ZADD 9120', title: 'Потом быстро|Then fast|그다음 빠르게', text: 'Обновляем место в памяти. Redis сам держит порядок.|The place is updated in memory. Redis keeps the order itself.|메모리의 순위를 갱신합니다. 정렬은 Redis가 유지합니다.' },
+      { way: '3>1', tag: 'top 100', title: 'Чтение без сортировки|Reading without sorting|정렬 없이 읽기', text: 'Первая сотня и место игрока приходят за миллисекунду. Обычная база пересчитывала бы миллионы строк.|The top hundred and a player’s place arrive in a millisecond. A plain database would count through millions of rows.|상위 100명과 순위를 1ms에 얻습니다. 일반 DB라면 수백만 행을 세야 합니다.' },
+      { way: '1>4', tag: 'names', title: 'Имена отдельно|Names on the side|이름은 따로', text: 'В множестве только номера. Имена и картинки сотни игроков берём одним запросом и кэшируем.|The set holds only ids. Names and pictures of a hundred players come in one request and are cached.|집합에는 ID만 둡니다. 이름과 사진은 한 번에 읽어 캐시합니다.' },
+    ],
+    deep: [
+      ['Почему не ORDER BY в базе|Why not ORDER BY|왜 ORDER BY가 아닌가', 'Первая сотня по индексу быстрая. Но место игрока номер 3 000 000 требует пересчитать всех выше.|The top hundred is fast with an index. The place of player 3,000,000 means counting everybody above.|상위 100명은 인덱스로 빠릅니다. 하지만 300만 등의 순위는 위의 모두를 세야 합니다.'],
+      ['Равные очки|Equal scores|동점 처리', 'Добавь время в дробную часть счёта: чем раньше, тем число чуть больше.|Put the time into the fraction of the score: the earlier, the slightly bigger.|점수의 소수 부분에 시간을 넣습니다. 빠를수록 조금 더 큽니다.'],
+      ['Redis потерял данные|Redis lost its data|Redis 데이터 유실', 'Собираем множество заново из базы результатов. Пока идёт сборка, показываем последнюю сохранённую сотню.|Rebuild the set from the results. Meanwhile show the last saved top hundred.|결과 DB로 다시 만듭니다. 그동안 마지막으로 저장한 100명을 보여 줍니다.'],
+      ['Игроков стало 500 млн|500M players|플레이어 5억 명', 'Делим по диапазонам очков: место равно месту в своей части плюс размер частей выше.|Split by ranges of score: a place is the place inside the part plus the size of the parts above.|점수 구간별로 나눕니다. 순위 = 구간 안 순위 + 위 구간들의 크기.'],
+    ],
+    next: ['Как найти мошенников, которые шлют поддельные очки?|How do you find cheaters who send fake scores?|가짜 점수를 보내는 사람은 어떻게 찾나요?', 'Нужна отдельная таблица среди друзей. Что изменится?|Now people want a table among friends. What changes?|친구끼리의 순위표가 필요하다면 무엇이 달라지나요?'],
+  },
+]

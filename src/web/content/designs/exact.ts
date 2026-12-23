@@ -1,0 +1,115 @@
+import type { Design } from './design.ts'
+
+export const EXACT: Design[] = [
+  {
+    id: 'payments', title: 'Payment system', level: 'Hard', lesson: 10,
+    ask: 'Сделай оплату для интернет-магазина: деньги списываются с карты через внешний банк.|Design payments for an online shop: money is taken from a card through an outside bank.|쇼핑몰 결제를 설계하세요. 외부 은행을 통해 카드에서 돈을 받습니다.',
+    load: { users: 2_000_000, actions: 0.5, reads: 5, bytes: 2000, years: 7 },
+    clarify: [
+      ['Что хуже: не списать или списать дважды?|What is worse: not charging or charging twice?|결제 실패와 이중 결제 중 무엇이 더 나쁜가요?', 'Списать дважды. Точность важнее скорости.|Charging twice. Exactness beats speed.|이중 결제. 속도보다 정확성이 중요합니다.'],
+      ['Храним ли данные карт?|Do we store card data?|카드 정보를 저장하나요?', 'Нет, их держит банк, у нас только его метка карты.|No, the bank keeps them, we only have its token.|아니요. 은행이 보관하고 우리는 토큰만 가집니다.'],
+      ['Нужны ли возвраты?|Are refunds needed?|환불이 필요한가요?', 'Да, полные и частичные.|Yes, full and partial.|네, 전액과 부분 환불.'],
+      ['Сколько можно ждать ответа?|How long may a person wait?|얼마나 기다릴 수 있나요?', 'До 10 секунд, потом показываем «проверяем».|Up to 10 seconds, then we show “checking.”|최대 10초, 이후 "확인 중"을 보여 줍니다.'],
+    ],
+    numbers: [
+      '1 млн оплат в день это 12 в секунду. Даже на распродаже, в десять раз больше, хватит одной базы.|1M payments a day are 12 per second. Even a sale with ten times more fits into one database.|하루 100만 건은 초당 12건. 세일로 10배가 되어도 DB 하나로 충분합니다.',
+      'Место: 2 ГБ в день, за семь лет около 5 ТБ. Удалять нельзя: этого требует закон.|Space: 2 GB a day, about 5 TB in seven years. Nothing may be deleted: the law requires it.|저장: 하루 2GB, 7년 약 5TB. 법 때문에 지울 수 없습니다.',
+      'Нагрузка маленькая. Скажи это вслух: трудность здесь в правильности, а не в скорости.|The load is small. Say so: the difficulty is correctness, not speed.|부하는 작습니다. 어려운 점은 속도가 아니라 정확성이라고 말하세요.',
+    ],
+    api: ['POST /payments  Idempotency-Key: order-77  {amount: 4990, currency}', 'POST /payments/{id}/refunds {amount}', 'payments(id PK, idem_key UNIQUE, status, amount, currency)', 'entries(payment_id, account, amount)  sum = 0'],
+    contract: [
+      'Ключ повтора на каждый заказ, в базе он уникален. Второе нажатие вернёт результат первого.|An idempotency key for every order, unique in the database. A second click returns the result of the first.|주문마다 멱등 키를 두고 DB에서 유일하게 합니다. 두 번 눌러도 첫 결과를 돌려줍니다.',
+      'Деньги это целые числа в копейках или центах, никогда не дробные.|Money is a whole number of cents, never a fraction.|돈은 센트 단위의 정수로, 소수로 저장하지 않습니다.',
+      'Движение денег пишем двойной записью: сколько ушло с одного счёта, столько пришло на другой. Строки не меняем, а добавляем.|Money moves as a double entry: what leaves one account arrives at another. Rows are added, never changed.|돈의 이동은 복식으로 기록합니다. 행은 고치지 않고 추가만 합니다.',
+    ],
+    nodes: [['phone', 'Магазин|Shop|쇼핑몰', 0, 0], ['server', 'Payment API', 1, 0], ['db', 'База оплат|Payments DB|결제 DB', 2, 0], ['card', 'Банк|Bank|은행', 1, 1], ['worker', 'Обработчик|Outbox worker|아웃박스 워커', 3, 0], ['server', 'Заказы|Orders|주문', 3, 1]],
+    scheme: [
+      { way: '0>1>2', tag: 'order-77 NEW', title: 'Сначала записать намерение|Write the intent first|의도를 먼저 기록', text: 'Строка «начато» с ключом заказа появляется до разговора с банком.|A row “started” with the key of the order appears before the bank is called.|은행을 부르기 전에 주문 키로 "시작" 행을 남깁니다.' },
+      { way: '1>3', tag: 'charge 49.90', title: 'Запрос в банк|The call to the bank|은행 호출', text: 'Банку передаём тот же ключ. Если повторим запрос, он не спишет второй раз.|The bank gets the same key. If we repeat the request, it does not charge again.|은행에도 같은 키를 줍니다. 다시 요청해도 두 번 빠지지 않습니다.' },
+      { way: '3>1', tag: 'timeout', tone: 'fail', title: 'Банк молчит|The bank is silent|은행 무응답', text: 'Мы не знаем, списаны ли деньги. Ставим «неизвестно», а не «ошибка».|We do not know whether money was taken. The status is “unknown,” not “failed.”|결제됐는지 모릅니다. "실패"가 아니라 "알 수 없음"으로 둡니다.' },
+      { way: '1>3', tag: 'status order-77?', title: 'Спросить ещё раз|Ask again|다시 확인', text: 'Фоновая проверка узнаёт у банка судьбу платежа по ключу и закрывает вопрос.|A background check asks the bank about the key and settles the question.|백그라운드가 키로 은행에 확인하고 결론을 냅니다.' },
+      { way: '2>4>5', tag: 'paid', title: 'Сообщить о заказе|Tell the order service|주문에 알림', text: 'Статус и событие «оплачено» записаны одной транзакцией. Обработчик доставит событие, даже если сервер упал.|Status and event “paid” are written in one transaction. A worker delivers the event even after a crash.|상태와 "결제됨" 이벤트를 한 트랜잭션으로 저장합니다. 서버가 죽어도 워커가 전달합니다.' },
+    ],
+    deep: [
+      ['Почему не одна транзакция с банком|Why not one transaction with the bank|은행과 한 트랜잭션이 안 되는 이유', 'Банк не участвует в нашей транзакции. Поэтому работают статусы, ключ повтора и сверка.|The bank takes no part in our transaction. That is why statuses, the key and reconciliation do the work.|은행은 우리 트랜잭션에 들어오지 않습니다. 그래서 상태, 멱등 키, 대사가 필요합니다.'],
+      ['Два запроса с одним ключом сразу|Two requests with one key at once|같은 키의 동시 요청', 'Уникальный индекс пропустит одного. Второй увидит «в работе» и подождёт результата.|The unique index lets one through. The other sees “in progress” and waits for the result.|유일 인덱스가 하나만 통과시킵니다. 다른 하나는 "진행 중"을 보고 기다립니다.'],
+      ['Сверка раз в день|Daily reconciliation|매일 대사', 'Банк присылает список операций. Сравниваем с нашими записями, и каждое расхождение разбирает человек.|The bank sends its list of operations. We compare it with our entries, and a person looks at every difference.|은행 거래 목록과 우리 기록을 비교하고 차이는 사람이 확인합니다.'],
+      ['Банк недоступен час|The bank is down for an hour|은행이 한 시간 중단되면', 'Не принимаем деньги вслепую. Предлагаем второго поставщика или честно говорим «попробуй позже», а заказ сохраняем.|Do not take money blindly. Offer a second provider or say honestly “try later,” and keep the order.|무턱대고 받지 않습니다. 다른 업체를 쓰거나 "나중에 다시"라고 알리고 주문은 보관합니다.'],
+    ],
+    next: ['Возврат пришёл раньше, чем подтвердилась оплата. Что делаем?|A refund arrives before the payment is confirmed. What now?|결제 확인 전에 환불이 오면 어떻게 하나요?', 'Как добавить вторую валюту и не потерять копейку на округлении?|How do you add a second currency without losing a cent to rounding?|반올림 손실 없이 두 번째 통화를 추가하려면?'],
+  },
+  {
+    id: 'ticket-booking', title: 'Ticket booking', level: 'Medium', lesson: 6,
+    ask: 'Сделай продажу билетов на концерт с выбором места. Одно место нельзя продать двоим.|Design ticket sales for a concert with a choice of seats. One seat must never be sold twice.|좌석을 고르는 공연 예매를 설계하세요. 한 좌석을 두 번 팔면 안 됩니다.',
+    load: { users: 1_000_000, actions: 0.2, reads: 100, bytes: 500, years: 3 },
+    clarify: [
+      ['Сколько времени держим место до оплаты?|How long is a seat held before payment?|결제 전 좌석은 얼마나 잡아 두나요?', 'Десять минут.|Ten minutes.|10분.'],
+      ['Бывает ли большой наплыв?|Are there big rushes?|한꺼번에 몰리나요?', 'Да: 100 000 человек в первую минуту на 5 000 мест.|Yes: 100,000 people in the first minute for 5,000 seats.|네. 첫 1분에 좌석 5,000개에 10만 명.'],
+      ['Может ли карта мест немного отставать?|May the seat map be a little late?|좌석표가 조금 늦어도 되나요?', 'Да, на пару секунд. Но покупка должна быть точной.|Yes, by a few seconds. The purchase itself must be exact.|몇 초는 괜찮지만 구매는 정확해야 합니다.'],
+      ['Сколько билетов в одни руки?|How many tickets per person?|1인당 몇 장?', 'Не больше четырёх.|At most four.|최대 4장.'],
+    ],
+    numbers: [
+      '200 000 покупок в день это всего 2-3 в секунду.|200,000 purchases a day are only 2-3 per second.|하루 20만 건은 초당 2~3건뿐입니다.',
+      'Но старт продаж: 100 000 человек за минуту, около 1 700 в секунду на одни и те же строки.|But at the start of sales 100,000 people come in a minute: about 1,700 per second for the same rows.|하지만 판매 시작에는 1분에 10만 명, 초당 약 1,700건이 같은 행으로 몰립니다.',
+      'Карту мест смотрят в 100 раз чаще, чем покупают. Её отдаём из кэша.|The seat map is viewed 100 times more often than seats are bought. It comes from a cache.|좌석표 조회는 구매의 100배. 캐시에서 제공합니다.',
+    ],
+    api: ['GET /events/{id}/seats', 'POST /holds {eventId, seats: ["A12"]} -> 201 {holdId, until} or 409', 'POST /holds/{id}/pay  Idempotency-Key', 'seats(event_id, seat, status, hold_id, held_until) PK(event_id, seat)'],
+    contract: [
+      'Ключ (концерт, место): второй строки для того же места просто не существует.|The key (event, seat): a second row for the same seat simply cannot exist.|키는 (공연, 좌석). 같은 좌석의 두 번째 행은 존재할 수 없습니다.',
+      'Занять место: одно обновление «если свободно или срок вышел». Обновилась одна строка, значит место твоё.|Taking a seat is one update “if free or expired.” One changed row means the seat is yours.|좌석 잡기는 "비었거나 만료됐으면" 갱신 한 번. 한 행이 바뀌면 내 좌석입니다.',
+      'Занято: ответ 409 и свежая карта, а не общая ошибка.|Taken: answer 409 with a fresh map, not a general error.|이미 찼으면 일반 오류가 아니라 409와 새 좌석표를 줍니다.',
+    ],
+    nodes: [['user', 'Покупатели|Buyers|구매자', 0, 1], ['queue', 'Очередь|Waiting room|대기실', 1, 0], ['server', 'Booking API', 2, 1], ['page', 'Карта мест|Seat map|좌석표', 3, 0], ['db', 'База мест|Seats DB|좌석 DB', 3, 1], ['card', 'Оплата|Payments|결제', 3, 2]],
+    scheme: [
+      { way: '0>1', tag: '100 000', tone: 'wait', title: 'Зал ожидания|The waiting room|대기실', text: 'Все получают номер. Дальше проходит столько людей, сколько выдержит база.|Everybody gets a number. Only as many go on as the database can take.|모두 번호를 받고 DB가 견딜 만큼만 들어갑니다.' },
+      { way: '1>2>3', tag: 'seat map', title: 'Карта из кэша|The map from the cache|캐시의 좌석표', text: 'Карта обновляется раз в секунду. Чуть устаревшая картинка никому не продаст чужое место.|The map is refreshed once a second. A slightly old picture cannot sell somebody else’s seat.|좌석표는 1초마다 갱신됩니다. 조금 늦어도 남의 좌석이 팔리지는 않습니다.' },
+      { way: '2>4', tag: 'A12 held', title: 'Место занято на 10 минут|The seat is held for 10 minutes|10분간 좌석 확보', text: 'Условное обновление в базе. Из двух одновременных покупателей успеет один.|A conditional update in the database. Of two people at the same moment one wins.|조건부 갱신으로 동시에 누른 두 사람 중 한 명만 성공합니다.' },
+      { way: '2>0', tag: '409 taken', tone: 'fail', title: 'Второму честный отказ|An honest no for the other|다른 사람에게는 거절', text: 'Он сразу видит, что место ушло, и выбирает другое.|They see at once that the seat is gone and choose another.|좌석이 나갔음을 바로 알고 다른 좌석을 고릅니다.' },
+      { way: '2>5>4', tag: 'sold', title: 'Оплата и билет|Payment and ticket|결제와 티켓', text: 'Деньги пришли, статус стал «продано». Не заплатил за 10 минут: место снова свободно.|The money arrives and the status becomes “sold.” Without payment in 10 minutes the seat is free again.|결제되면 "판매됨". 10분 안에 결제하지 않으면 다시 빈 좌석입니다.' },
+    ],
+    deep: [
+      ['Блокировка или условное обновление|A lock or a conditional update|잠금 또는 조건부 갱신', 'Держать блокировку 10 минут, пока человек платит, нельзя: соединения кончатся. Храним срок в строке, а блокировка живёт миллисекунды.|A lock cannot last the 10 minutes of paying: connections run out. The deadline is stored in the row and the lock lives for milliseconds.|결제하는 10분 동안 잠글 수 없습니다. 기한을 행에 저장하고 잠금은 몇 ms만 유지합니다.'],
+      ['Деньги пришли на 11-й минуте|Money arrives in minute 11|11분째에 결제되면', 'Перед «продано» проверяем, что место ещё наше. Если нет, сразу возвращаем деньги.|Before “sold” check that the seat is still ours. If not, refund at once.|"판매됨" 전에 아직 내 좌석인지 확인하고, 아니면 바로 환불합니다.'],
+      ['Два места сразу|Two seats at once|두 좌석을 한 번에', 'Берём места в одной транзакции и всегда в одном порядке, например по номеру. Иначе двое заблокируют друг друга.|Take the seats in one transaction and always in the same order, for example by number. Otherwise two people block each other.|한 트랜잭션에서 항상 같은 순서로 잡습니다. 아니면 서로를 막는 교착이 생깁니다.'],
+      ['Перекупщики и боты|Scalpers and bots|암표상과 봇', 'Лимит в четыре билета на аккаунт и карту, номер в очереди выдаём случайно, а не самому быстрому.|At most four tickets per account and card, and the place in the queue is random, not for the fastest.|계정과 카드당 4장으로 제한하고 대기 순번은 빠른 순이 아니라 무작위로 줍니다.'],
+    ],
+    next: ['Как продавать места без выбора, просто «партер», быстрее?|How do you sell seats without a choice, just “floor,” even faster?|좌석 선택 없이 "스탠딩"만 팔면 어떻게 더 빨라지나요?', 'Концерт отменили. Как вернуть деньги 50 000 людям?|The concert is cancelled. How do you refund 50,000 people?|공연이 취소되면 5만 명에게 어떻게 환불하나요?'],
+  },
+  {
+    id: 'kv-store', title: 'Key-value store', level: 'Hard', lesson: 23,
+    ask: 'Сделай распределённое хранилище «ключ и значение», которое не останавливается, когда падает сервер.|Design a distributed key-value store that keeps working when a server dies.|서버가 죽어도 멈추지 않는 분산 키-값 저장소를 설계하세요.',
+    load: { users: 10_000_000, actions: 100, reads: 10, bytes: 1000, years: 1 },
+    clarify: [
+      ['Какого размера ключи и значения?|How big are keys and values?|키와 값의 크기는?', 'Ключ до 100 байт, значение около 1 КБ.|A key up to 100 bytes, a value about 1 KB.|키는 100바이트 이하, 값은 약 1KB.'],
+      ['Что важнее при сбое: ответить или ответить точно?|In a failure, what matters more: an answer or an exact one?|장애 때 응답과 정확성 중 무엇이 중요한가요?', 'Ответить. На секунду старое значение допустимо.|An answer. A value that is a second old is fine.|응답입니다. 1초 전 값도 괜찮습니다.'],
+      ['Нужен ли поиск по диапазону ключей?|Do we need range queries?|범위 조회가 필요한가요?', 'Нет, только взять, положить и удалить.|No, only get, put and delete.|아니요. 읽기, 쓰기, 삭제만.'],
+      ['Сколько сбоев надо пережить?|How many failures must it survive?|몇 대의 장애를 견뎌야 하나요?', 'Одну машину из трёх копий без потерь.|One of three copies without any loss.|복제본 3개 중 1개를 손실 없이.'],
+    ],
+    numbers: [
+      '1 млрд записей в день, 11 600 в секунду. Чтений в десять раз больше: 116 000, в пик 350 000.|1 billion writes a day, 11,600 per second. Ten times more reads: 116,000, 350,000 at peak.|하루 쓰기 10억 건, 초당 11,600건. 읽기는 10배인 116,000건, 피크 350,000건.',
+      'Место: 1 ТБ в день, 365 ТБ в год, с тремя копиями 1,1 ПБ.|Space: 1 TB a day, 365 TB a year, 1.1 PB with three copies.|저장: 하루 1TB, 1년 365TB, 복제본 3개면 1.1PB.',
+      'По 4 ТБ на сервер это около 275 серверов. При таком числе какой-нибудь сломан всегда.|With 4 TB per server that is about 275 servers. With so many, one is always broken.|서버당 4TB면 약 275대. 이 정도면 항상 한 대쯤은 고장 나 있습니다.',
+    ],
+    api: ['PUT /kv/{key} <value> -> {version}', 'GET /kv/{key} -> value, version', 'DELETE /kv/{key} -> tombstone', 'node = first 3 on the ring after hash(key)'],
+    contract: [
+      'У каждого значения есть версия. По ней видно, какая из копий свежее.|Every value has a version. It tells which copy is newer.|모든 값에 버전이 있어 어느 복제본이 최신인지 압니다.',
+      'Удаление это запись-метка «удалено». Иначе отставшая копия вернёт ключ к жизни.|A delete writes a mark “deleted.” Otherwise a late copy brings the key back to life.|삭제는 "삭제됨" 표시를 쓰는 것입니다. 아니면 늦은 복제본이 키를 되살립니다.',
+      'Где лежит ключ, вычисляет любой узел по кольцу. Общего справочника, который может упасть, нет.|Any node computes where a key lives from the ring. There is no central directory that could fail.|어느 노드든 링으로 키의 위치를 계산합니다. 고장 날 중앙 목록이 없습니다.',
+    ],
+    nodes: [['phone', 'Клиент|Client|클라이언트', 0, 1], ['server', 'Координатор|Coordinator|조정자', 1, 1], ['db', 'Узел A|Node A|노드 A', 2, 0], ['db', 'Узел B|Node B|노드 B', 2, 1], ['db', 'Узел C|Node C|노드 C', 2, 2]],
+    scheme: [
+      { way: '0>1', tag: 'PUT cart:77', title: 'Любой узел примет запрос|Any node takes the request|어느 노드나 접수', text: 'Он становится координатором и по кольцу находит три узла для ключа.|It becomes the coordinator and finds three nodes for the key on the ring.|그 노드가 조정자가 되어 링에서 노드 세 개를 찾습니다.' },
+      { way: '1>2', tag: 'v8 ok', title: 'Первая копия|The first copy|첫 번째 복제본', text: 'Узел дописывает запись в журнал на диске и кладёт значение в память. Это быстро: диск пишет подряд.|The node adds the write to a log on disk and puts the value into memory. That is fast: the disk writes in a row.|노드는 디스크 로그에 추가하고 메모리에 둡니다. 순차 쓰기라 빠릅니다.' },
+      { way: '1>3', tag: 'v8 ok', title: 'Вторая копия, можно отвечать|The second copy, time to answer|두 번째 복제본, 응답 가능', text: 'Две копии из трёх подтвердили. Этого достаточно, клиент получает ответ.|Two of three copies confirmed. That is enough, the client gets the answer.|세 개 중 두 개가 확인하면 충분하므로 답합니다.' },
+      { way: '1>4', tag: 'down', tone: 'fail', title: 'Третий узел молчит|The third node is silent|세 번째 노드 무응답', text: 'Его запись временно держит сосед и передаст, когда узел вернётся.|A neighbor keeps the write and hands it over when the node is back.|이웃이 대신 보관했다가 돌아오면 전달합니다.' },
+      { way: '3>1>0', tag: 'cart:77 v8', title: 'Чтение тоже у двоих|Reading from two as well|읽기도 두 곳에서', text: 'Спрашиваем два узла и берём свежую версию. 2 + 2 больше 3, значит хотя бы один видел последнюю запись.|Ask two nodes and take the newer version. 2 + 2 is more than 3, so at least one has seen the last write.|두 노드에 물어 최신 버전을 씁니다. 2+2>3이므로 하나는 마지막 쓰기를 봤습니다.' },
+    ],
+    deep: [
+      ['Почему кольцо, а не остаток от деления|Why a ring and not a remainder|나머지 대신 링을 쓰는 이유', 'Если номер узла это hash % 275, то новый сервер переселит почти все ключи. На кольце переедет только 1/276.|With hash % 275 a new server moves almost every key. On a ring only 1/276 moves.|hash % 275라면 서버 한 대 추가에 거의 모든 키가 이동합니다. 링은 1/276만 이동합니다.'],
+      ['Два человека пишут одновременно|Two people write at once|동시 쓰기', '«Побеждает последний» просто, но теряет одну запись. Для корзины храним обе версии и объединяем товары.|“Last one wins” is simple but loses a write. For a shopping cart keep both versions and merge the items.|"마지막이 이김"은 간단하지만 하나를 잃습니다. 장바구니는 두 버전을 보관해 합칩니다.'],
+      ['Копии разошлись|Copies differ|복제본 불일치', 'Чинить при чтении и ещё фоном: узлы сравнивают хеши кусков и пересылают только разницу.|Repair while reading and also in the background: nodes compare hashes of parts and send only the difference.|읽을 때 고치고, 백그라운드에서 조각 해시를 비교해 차이만 보냅니다.'],
+      ['Один горячий ключ|One hot key|뜨거운 키 하나', 'Кольцо тут не поможет: ключ всегда на трёх узлах. Кэшируем его на координаторе на секунду.|The ring does not help: the key always sits on three nodes. Cache it on the coordinator for a second.|링으로는 해결되지 않습니다. 키는 항상 세 노드에 있으니 조정자가 1초간 캐시합니다.'],
+    ],
+    next: ['Клиент хочет сразу читать то, что сам записал. Как это обеспечить?|A client wants to read what it has just written. How do you guarantee that?|방금 쓴 값을 바로 읽게 하려면?', 'Как заменить все диски, не останавливая хранилище?|How do you replace every disk without stopping the store?|저장소를 멈추지 않고 모든 디스크를 바꾸려면?'],
+  },
+]
