@@ -226,7 +226,7 @@ const HEADING = /^(?:[\W\d_]*)(curriculum vitae|resume|résumé|cv|profile|summa
 const link = (text: string, site: string) => new RegExp(`(?:https?://)?(?:[a-z]{2,3}\\.)?${site}/[\\w%./-]+`, 'i').exec(text)?.[0].replace(/^(?!https?:)/, 'https://').replace(/[.,/]+$/, '') ?? ''
 export function contactsIn(text: string): Contacts {
   const lines = text.split('\n').map(line => line.trim()).filter(Boolean)
-  const named = lines.slice(0, 8).map(line => line.split(/\s[|•·–—-]\s|\t|,|\s{3,}/)[0]!.trim()).find(line => !HEADING.test(line) && /^[\p{L}'’.-]+(?:\s+[\p{L}'’.-]+){1,3}$/u.test(line) && !/engineer|developer|разработчик|programmer|university/i.test(line)) ?? ''
+  const named = lines.slice(0, 8).map(line => line.split(/\s[|•·–—-]\s|\t|,|\s{3,}/)[0]!.trim()).find(line => !HEADING.test(line) && /^\p{L}[\p{L}'’-]*\.?(?:\s+\p{L}[\p{L}'’-]*\.?){1,3}$/u.test(line) && !/engineer|developer|разработчик|programmer|university/i.test(line)) ?? ''
   const words = named.split(/\s+/).filter(Boolean).map(word => (word === word.toUpperCase() && /^[\p{Lu}'’.-]{3,}$/u.test(word) ? word[0] + word.slice(1).toLowerCase() : word))
   const place = lines.slice(0, 12).find(line => countriesIn(line).length && line.length < 160) ?? ''
   const [code] = countriesIn(place)
@@ -289,17 +289,28 @@ function withoutHead(text: string) {
   const start = lines.findIndex(line => line.trim().length < 45 && (SECTION.test(line) || FIRST_PART.test(line)))
   return start >= 0 ? lines.slice(start).join('\n') : lines.filter(line => line.trim()).slice(8).join('\n')
 }
+const NAME_LINE = /^[^\p{L}\n]*(?:(?:full |first |last )?name|имя|фамилия|отчество|фио|성명|이름)\s*[:：|][^\S\n]*(.*)$/gimu
+/** The name as the CV itself spells it, which may be another alphabet than the forms use. */
+function namesIn(text: string): string[] {
+  const { firstName, lastName } = contactsIn(text)
+  const korean = text.split('\n').slice(0, 15).map(line => line.trim()).filter(line => /^[가-힣](?:\s?[가-힣]){1,3}$/.test(line) && !SECTION.test(line) && !FIRST_PART.test(line) && !/이력서|개발자|엔지니어|신입|서울|부산|인천|대구|대전|광주|울산/.test(line.replace(/\s/g, '')))
+  const told = [...text.matchAll(NAME_LINE)].map(match => match[1]!.split(/[,/|(]|\s{3,}/)[0]!.trim()).filter(name => name.length < 60)
+  return [`${firstName} ${lastName}`, ...korean, ...told]
+}
 /** Takes everything out of a CV that says who the person is. */
 export function withoutContacts(text: string, contacts: Contacts): string {
-  // The CV may spell the name in another alphabet than the forms do.
-  const spelled = contactsIn(text)
-  const own = [`${spelled.firstName} ${spelled.lastName}`, contacts.email, contacts.phone, contacts.linkedin, contacts.github, contacts.website, `${contacts.firstName} ${contacts.lastName}`, `${contacts.lastName} ${contacts.firstName}`, contacts.firstName, ...contacts.lastName.split(/\s+/), contacts.city]
+  const names = [`${contacts.firstName} ${contacts.lastName}`, ...namesIn(text)].map(name => name.trim().split(/\s+/)).flatMap(words => [words.join(' '), [...words].reverse().join(' '), [...words.slice(1), words[0]].join(' '), words.join(''), ...words])
+  const own = [...names, contacts.email, contacts.phone, contacts.linkedin, contacts.github, contacts.website, contacts.city]
     .map(part => part.trim()).filter(part => part.length > 1).sort((a, b) => b.length - a.length)
   let clean = withoutHead(text).replace(EMAIL, '[email]').replace(PHONE, '[phone]').replace(/(?:https?:\/\/|www\.)\S+|\b(?:[a-z]{2,3}\.)?(?:linkedin|github|gitlab|t|facebook|instagram)\.(?:com|me)\/\S+/gi, '[link]')
-  for (const part of own) clean = clean.replace(new RegExp(`(?<![\\p{L}\\p{N}])${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu'), '[private]')
+  for (const part of new Set(own)) {
+    // Korean adds endings to a name without a space.
+    const end = !/^[가-힣]+$/.test(part) ? '(?![\\p{L}\\p{N}])' : part.length > 2 ? '' : '(?=(?:은|는|이|가|을|를|의|과|와|도|님|씨|에게)?(?![\\p{L}\\p{N}]))'
+    clean = clean.replace(new RegExp(`(?<![\\p{L}\\p{N}])${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${end}`, 'giu'), '[private]')
+  }
   // The number of a house or a passport helps nobody to answer a question.
   return clean.replace(/\b[A-Z]{1,2}\d{7,8}\b/g, '[private]').replace(/^.*(?<!\p{L})(?:address|адрес|주소|date of birth|birth ?date|дата рождения|생년월일|passport|паспорт)(?!\p{L}).*$/gimu, '[private]')
-    .replace(/^[^\p{L}\n]*(?:(?:full |first |last )?name|имя|фамилия|отчество|фио|성명|이름)\s*[:：|].*$/gimu, '[private]')
+    .replace(NAME_LINE, '[private]')
 }
 
 export const EMPTY_CONTACTS: Contacts = { firstName: '', lastName: '', email: '', phone: '', city: '', country: '', linkedin: '', github: '', website: '' }
