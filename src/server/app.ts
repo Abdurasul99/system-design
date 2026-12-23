@@ -15,6 +15,9 @@ import { tutorTurn } from './ai/tutor.ts'
 import { Accounts, OWNER_ID, randomPassword, SESSION_DAYS } from './auth.ts'
 import { isLoopback, ROOT } from './config.ts'
 import type { Db } from './db.ts'
+import { jobRoutes } from './jobs/routes.ts'
+import type { Fetch } from './jobs/sources.ts'
+import { JobStore } from './jobs/store.ts'
 import type { QuestionStore } from './questions.ts'
 
 const lang = z.enum(LANGS).catch(LANGS[0])
@@ -49,9 +52,11 @@ export interface AppDeps {
   requireLogin: boolean
   /** Set on hosts that stop a request after a while and may run several copies of the app. */
   serverless?: { limitMs: number; keepAlive: (work: Promise<unknown>) => void }
+  /** Reads the open vacancies of companies. Without it only what is stored is shown. */
+  vacancies?: Fetch
 }
 
-export async function createApp({ db, store, ai, requireLogin, serverless }: AppDeps) {
+export async function createApp({ db, store, ai, requireLogin, serverless, vacancies }: AppDeps) {
   const app = new Hono<{ Variables: { account: Account } }>()
   const accounts = new Accounts(db)
 
@@ -70,7 +75,7 @@ export async function createApp({ db, store, ai, requireLogin, serverless }: App
     // Requests that change data or spend money need a JSON content type, which other sites cannot send without CORS approval.
     if (c.req.method !== 'GET' && !c.req.header('content-type')?.startsWith('application/json')) return c.json({ error: 'invalid' }, 415)
     c.header('cache-control', 'no-store')
-    if (c.req.path === '/api/login') return next()
+    if (c.req.path === '/api/login' || c.req.path === '/api/cron/vacancies') return next()
     const account = requireLogin ? await accounts.bySession(getCookie(c, SESSION_COOKIE)) : await accounts.get(OWNER_ID)
     if (!account) return c.json({ error: 'unauthorized' }, 401)
     c.set('account', account)
@@ -421,6 +426,8 @@ export async function createApp({ db, store, ai, requireLogin, serverless }: App
       }
     })
   })
+
+  jobRoutes(app, { jobs: new JobStore(db, vacancies), ai, keepAlive: serverless?.keepAlive ?? (() => {}), aiFailure, toId })
 
   app.all('/api/*', c => c.json({ error: 'not_found' }, 404))
   const dist = path.join(ROOT, 'dist')

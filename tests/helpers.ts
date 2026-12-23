@@ -5,6 +5,7 @@ import type { Guide } from '../src/shared/types.ts'
 import { createApp } from '../src/server/app.ts'
 import { Ai, claude } from '../src/server/ai/client.ts'
 import { openDb } from '../src/server/db.ts'
+import type { Fetch } from '../src/server/jobs/sources.ts'
 import { QuestionStore } from '../src/server/questions.ts'
 import { seed } from '../src/server/seed.ts'
 
@@ -38,13 +39,13 @@ export function fakeClient(replies: (Reply | Error)[]) {
   return { client: client as unknown as Anthropic, requests }
 }
 
-export async function setup(t?: TestContext, replies: (Reply | Error)[] = [], options: { budget?: number; login?: boolean; limitMs?: number } = {}) {
+export async function setup(t?: TestContext, replies: (Reply | Error)[] = [], options: { budget?: number; login?: boolean; limitMs?: number; vacancies?: Fetch } = {}) {
   const db = await openDb({ folder: null })
   t?.after(() => db.close())
   const store = new QuestionStore(db)
   await seed(store)
   const fake = fakeClient(replies)
-  const app = await createApp({ db, store, ai: new Ai(db, claude(), options.budget ?? 5, fake.client), requireLogin: options.login ?? false, ...(options.limitMs ? { serverless: { limitMs: options.limitMs, keepAlive: () => {} } } : {}) })
+  const app = await createApp({ db, store, ai: new Ai(db, claude(), options.budget ?? 5, fake.client), requireLogin: options.login ?? false, ...(options.vacancies ? { vacancies: options.vacancies } : {}), ...(options.limitMs ? { serverless: { limitMs: options.limitMs, keepAlive: () => {} } } : {}) })
   const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
     app.request(`http://localhost${path}`, { method, headers: { ...(method === 'GET' ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) })
   const json = async <T>(method: string, path: string, body?: unknown) => await (await call(method, path, body)).json() as T

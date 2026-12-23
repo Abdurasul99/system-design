@@ -1,0 +1,121 @@
+// Keeps the queue: opens forms, talks to the site and remembers which tab belongs to which vacancy.
+const SITE = chrome.runtime.getManifest().host_permissions[0].replace('/*', '')
+/** The next forms are filled in while you check the current one. */
+const OPEN_AT_ONCE = 3
+
+const emptyState = { running: false, lang: 'en', goal: 0, sent: 0, tabs: {}, seen: [], home: null }
+const load = async () => ({ ...emptyState, ...(await chrome.storage.session.get('state')).state })
+// Changes wait for each other: two tabs may report at the same moment.
+let last = Promise.resolve()
+const change = work => {
+  const next = last.then(async () => { const state = await load(); const result = await work(state); await chrome.storage.session.set({ state }); return result })
+  last = next.catch(() => {})
+  return next
+}
+
+async function api(method, path, body) {
+  // The cookie of the site goes along because the extension may open the site; no password is stored here.
+  const response = await fetch(`${SITE}/api/jobs/${path}`, { method, credentials: 'include', ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) }).catch(() => null)
+  if (!response) throw new Error('offline')
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? 'failed')
+  return response
+}
+const post = async (path, body = {}) => (await api('POST', path, body)).json()
+
+function startOfDay() { const day = new Date(); day.setHours(0, 0, 0, 0); return day.toISOString() }
+
+/** Call inside `change`. */
+async function openMore(state) {
+  const need = OPEN_AT_ONCE - Object.keys(state.tabs).length
+  if (!state.running || need < 1) return
+  const answer = await (await api('GET', `next?count=${need}&skip=${state.seen.slice(-600).join(',')}&since=${encodeURIComponent(startOfDay())}`)).json()
+  state.sent = answer.sent
+  // Pressing the button again after the goal of the day means "a few more".
+  if (!state.goal) state.goal = answer.sent < answer.perDay ? answer.perDay : answer.sent + 10
+  const left = state.goal - state.sent - Object.keys(state.tabs).length
+  for (const vacancy of answer.vacancies.slice(0, Math.max(0, left))) {
+    if (!/^https:\/\/(job-boards(\.eu)?\.greenhouse\.io|boards\.greenhouse\.io|jobs(\.eu)?\.lever\.co|jobs\.ashbyhq\.com)\//.test(vacancy.formUrl)) { state.seen.push(vacancy.id); continue }
+    const tab = await chrome.tabs.create({ url: vacancy.formUrl, active: false })
+    state.tabs[tab.id] = { vacancy: { id: vacancy.id, company: vacancy.company, title: vacancy.title } }
+    state.seen.push(vacancy.id)
+  }
+}
+async function showNext(state) {
+  const [next] = Object.keys(state.tabs)
+  if (next) return void await chrome.tabs.update(Number(next), { active: true }).catch(() => {})
+  // Nothing left: back to the list of what was sent.
+  state.running = false
+  if (state.home) await chrome.tabs.update(state.home, { active: true }).catch(() => {})
+}
+
+const handlers = {
+  wait: ({ ms }) => new Promise(resolve => setTimeout(resolve, Math.min(Number(ms) || 0, 5000), {})),
+  async start({ lang }, sender) {
+    if (new URL(sender.url).origin !== SITE) return { error: 'failed' }
+    return change(async state => {
+      for (const id of Object.keys(state.tabs)) if (!await chrome.tabs.get(Number(id)).catch(() => null)) delete state.tabs[id]
+      Object.assign(state, { running: true, lang, goal: 0, home: sender.tab.id, seen: Object.values(state.tabs).map(tab => tab.vacancy.id) })
+      await openMore(state)
+      const any = Object.keys(state.tabs).length > 0
+      if (any) await showNext(state)
+      else state.running = false
+      return { error: any ? null : 'no_vacancies' }
+    })
+  },
+  async hello(_, sender) {
+    const state = await load(), own = state.tabs[sender.tab.id]
+    return own ? { ...own, lang: state.lang, sent: state.sent, goal: state.goal } : null
+  },
+  async answers({ fields }, sender) {
+    const own = (await load()).tabs[sender.tab.id]
+    return own ? post(`vacancies/${own.vacancy.id}/answers`, { fields }) : null
+  },
+  async cv(_, sender) {
+    if (!(await load()).tabs[sender.tab.id]) return null
+    const response = await api('GET', 'cv')
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    let text = ''
+    for (let at = 0; at < bytes.length; at += 32768) text += String.fromCharCode(...bytes.subarray(at, at + 32768))
+    return { base64: btoa(text), type: response.headers.get('content-type'), name: decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'CV.pdf') }
+  },
+  /** You have pressed "Submit": what the form contained is kept until the company confirms it. */
+  async submitting({ answers, typed }, sender) {
+    await change(state => { if (state.tabs[sender.tab.id]) state.tabs[sender.tab.id].submitted = { answers, typed, at: Date.now() } })
+    return {}
+  },
+  async sent(_, sender) {
+    const own = (await load()).tabs[sender.tab.id]
+    if (!own?.submitted) return null
+    const { answers, typed } = own.submitted
+    await post(`vacancies/${own.vacancy.id}/sent`, { answers, typed })
+    return leave(sender.tab.id)
+  },
+  async skip(_, sender) {
+    const own = (await load()).tabs[sender.tab.id]
+    if (!own) return null
+    await post(`vacancies/${own.vacancy.id}/skip`)
+    return leave(sender.tab.id)
+  },
+}
+/** Removes a finished form and goes on with the next one. */
+const leave = tabId => change(async state => {
+  delete state.tabs[tabId]
+  await showNext(state)
+  await chrome.tabs.remove(tabId).catch(() => {})
+  await openMore(state).catch(() => {})
+  if (state.running && Object.keys(state.tabs).length === 1) await showNext(state)
+  return {}
+})
+
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  const handler = Object.hasOwn(handlers, message?.type) ? handlers[message.type] : null
+  if (!handler || !sender.tab || sender.frameId !== 0) return false
+  handler(message, sender).then(respond, error => respond({ error: error.message }))
+  return true
+})
+// A closed form was not sent. It comes again with the next start.
+chrome.tabs.onRemoved.addListener(tabId => void change(async state => {
+  if (!state.tabs[tabId]) return
+  delete state.tabs[tabId]
+  await openMore(state).catch(() => {})
+}))

@@ -8,6 +8,7 @@ import { useMedia } from './components/Movie.tsx'
 import { AskContext } from './components/players.tsx'
 import { AccountPage } from './pages/AccountPage.tsx'
 import { Companies, CompanyPage } from './pages/Companies.tsx'
+import { Jobs } from './pages/Jobs.tsx'
 import { Learn } from './pages/Learn.tsx'
 import { Login } from './pages/Login.tsx'
 import { Mock, PracticeList } from './pages/Practice.tsx'
@@ -17,7 +18,7 @@ import { Today } from './pages/Today.tsx'
 import { loadLang, saveLang, syncLessons } from './progress.ts'
 
 const NAV = [
-  ['', 'today', 'Сегодня|Today|오늘'], ['companies', 'building', 'Компании|Companies|회사'], ['questions', 'list', 'Вопросы|Questions|질문'], ['practice', 'chat', 'Тренировка|Practice|모의 면접'], ['learn', 'book', 'Обучение|Learn|학습'],
+  ['', 'today', 'Сегодня|Today|오늘'], ['companies', 'building', 'Компании|Companies|회사'], ['questions', 'list', 'Вопросы|Questions|질문'], ['practice', 'chat', 'Тренировка|Practice|모의 면접'], ['learn', 'book', 'Обучение|Learn|학습'], ['jobs', 'case', 'Работа|Jobs|채용'],
 ] as const
 
 /** Links from the first version of the site keep working: ?case=5 and ?company=Stripe. */
@@ -99,6 +100,7 @@ export function App() {
           : page === 'companies' ? (item ? <CompanyPage key={item} name={decode(item)} /> : <Companies />)
           : page === 'questions' ? (item ? <QuestionPage key={item} id={item} /> : <Questions params={params} />)
           : page === 'practice' ? (item ? <Mock key={item} id={item} /> : <PracticeList />)
+          : page === 'jobs' ? <Jobs tab={item} />
             : page === 'learn' ? <Learn tab={item ?? 'stages'} item={detail} /> : <Today />}
       </main>
       </Safe>

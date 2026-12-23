@@ -4,17 +4,18 @@ Everything here is automatic. The AI is simulated and PostgreSQL runs in memory,
 
 ## `npm test`
 
-- **Unit** (`tests/unit`): the day plan (time budget, reviews, finished work, the last days), pace, company finder, tidying of AI drawings, dates, duplicates, LeetCode links, passwords. Content: 29 lessons and 42 cases have every text in three languages, every animation points only at parts that exist, every step changes something, every algorithm ends with the right answer, every company with questions has its own sign.
+- **Unit** (`tests/unit`): the day plan (time budget, reviews, finished work, the last days), pace, company finder, tidying of AI drawings, dates, duplicates, LeetCode links, passwords. Jobs: technologies, years, places and limits in the text of a vacancy, the percentage, FAANG and hidden companies, reading PDF, DOCX and TXT, removing contacts before the AI, answers to typical questions of forms and the questions that must stay with the person. Content: 29 lessons and 42 cases have every text in three languages, every animation points only at parts that exist, every step changes something, every algorithm ends with the right answer, every company with questions has its own sign.
 - **Mock** (`tests/mock`): the AI client (cost, limits, refusals, broken answers) and the browser's API client (lost connection, ended session, events cut in half).
-- **Integration** (`tests/integration`): the API together with the database: search from the first request to the stored question, invented links and old dates, walkthroughs, mock interviews, the assistant with its tools, accounts, limits, wrong input, simultaneous requests.
+- **Integration** (`tests/integration`): the API together with the database: search from the first request to the stored question, invented links and old dates, walkthroughs, mock interviews, the assistant with its tools, accounts, limits, wrong input, simultaneous requests. Jobs: collecting and closing vacancies, a company that does not answer, upload, matches, answers, one record per application, statuses, privacy between accounts, deleting the CV.
 
 ## `npm run test:e2e` (installed Chrome)
 
-- **Functional**: signing in, the plan of the day on two devices, companies, question filters, the four steps of a question, the assistant and its canvas, mock interview, lessons, accounts.
+- **Functional**: signing in, the plan of the day on two devices, companies, question filters, the four steps of a question, the assistant and its canvas, mock interview, lessons, accounts, the whole path of Jobs from the upload to the status of an application.
+- **Extension**: three forms that behave like those of Greenhouse, Lever and Ashby are filled in, sent by a click of the person and written down; one is skipped; a form opened without the site is left alone. All addresses lead to the computer of the test, so no company ever receives anything.
 - **Screens**: every screen in three languages at 1920, 1440, 1024, 768, 390 and 320 px and on a phone turned sideways (844×390): nothing sticks out, is cut off, stays untranslated or is empty; accessibility rules (axe) at 1440 and 390 px.
 - **Animations**: every step of every lesson, case, algorithm and interview stage; every moment of lessons and cases in three languages, looking for texts that do not fit.
 - **Sign-in page and assistant**: from 2560 px down to 280 px and on phones held sideways.
 
 ## Not covered
 
-Answers of the real model (checked by hand), load testing, browsers other than Chrome, physical phones, review of the Korean texts by a native speaker.
+Answers of the real model (checked by hand), changes that Greenhouse, Lever or Ashby make to their forms, load testing, browsers other than Chrome, physical phones, review of the Korean texts by a native speaker.

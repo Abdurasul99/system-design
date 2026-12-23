@@ -1,6 +1,6 @@
 # System Design Lab
 
-Prepare for one specific interview: find the company, see what it asks, and get a calm plan for every day up to the date. Each question is worked through in four steps: understand, see it animated, answer, check yourself. An assistant finds stored questions and draws how things work. The interface is in English, with Russian and Korean one button away.
+Upload a CV, apply to the vacancies that fit it, and prepare for one specific interview: find the company, see what it asks, and get a calm plan for every day up to the date. Each question is worked through in four steps: understand, see it animated, answer, check yourself. An assistant finds stored questions and draws how things work. The interface is in English, with Russian and Korean one button away.
 
 ## Start
 
@@ -35,6 +35,15 @@ To fill a Neon database, put its connection string into `.env` and run `npm run 
 
 On your own computer the app opens without a login. On a public `HOST` and on Vercel everybody signs in. `npm run account -- <login>` sets the owner's login and a new random password and writes them to `login.txt`; it is also the way back in after a forgotten password. The owner creates accounts for other people on the account page. Progress, goal, searches and mock interviews are personal; questions and guides are shared. Finished lessons are kept in the browser and copied to the account.
 
+## Jobs
+
+Upload a CV (PDF, DOCX or TXT) and the vacancies that fit it by 70 % or more appear at once. The page keeps every application with the company, the date, the CV, the answers that were sent and a status.
+
+- **Vacancies** come from the public job boards of about 515 companies on Greenhouse, Lever and Ashby (`src/server/jobs/boards.ts`). They are read again every six hours when somebody opens the page, and once a day by the timer of Vercel (`/api/cron/vacancies`). Only work of developers is stored.
+- **The percentage** compares technologies, years, kind of work and level (`src/shared/jobs.ts`). It costs nothing and is an estimate: it does not promise that a recruiter agrees. Vacancies that need a visa, a passport or a language the person does not have are left out. FAANG is hidden until the filter is turned off, and the server refuses to prepare an application for a hidden company.
+- **Forms** are filled in by the Chrome extension in `extension/`, which `npm run build` packs into `extension.zip` for the Jobs page. It opens three forms at a time, fills them in and marks what is left. The person checks each form, solves the captcha and presses the button of the company; the extension never sends anything itself.
+- **Answers** come first from the details of the person. The AI only writes answers to open questions, and it receives the CV without name, phone, e-mail, address and links. Promises, citizenship, salary and similar questions are always left to the person; what they typed is offered again for the next company.
+
 ## Publish to Vercel
 
 `npm run build:vercel`, then `vercel deploy --prebuilt --prod`. The project needs `DATABASE_URL` and, for the AI, `DEEPSEEK_API_KEY` or `ANTHROPIC_API_KEY`; set them with `vercel env add`. Vercel stops a request after 300 seconds, so the AI search is shorter there: about one minute and up to 15 questions.
@@ -42,7 +51,7 @@ On your own computer the app opens without a login. On a public `HOST` and on Ve
 ## How it works
 
 - `src/web` is the React interface. Lessons, algorithm animations and company cases work without the server.
-- `src/server` is the API. `db.ts` holds the schema, `questions.ts` the queries, `ai/` everything that talks to the AI (`client.ts` hides the differences between DeepSeek and Claude).
+- `src/server` is the API. `db.ts` holds the schema, `questions.ts` the queries, `jobs/` vacancies, CVs and applications, `ai/` everything that talks to the AI (`client.ts` hides the differences between DeepSeek and Claude).
 - `src/shared` holds the types, the daily plan (`plan.ts`) and the format of AI drawings (`scene.ts`).
 
 The AI search reads the web, then stores a question only if its link is a page the search really opened and its date is within the chosen period. Undated questions are kept and marked. Rewordings of one question are merged, and every source is listed.
@@ -57,6 +66,8 @@ Algorithm animations are recorded from the real algorithm while it runs, so they
 
 - Questions come from candidates' accounts, not from the companies.
 - Texts written to the assistant and in mock interviews are sent to the AI provider. The login and the e-mail address are not.
+- Vacancies on other systems (Workday, LinkedIn, Wanted and so on) are not collected; an application sent there can be added by hand.
+- The CV file is sent to a company unchanged. It is stored in the database until the person deletes it.
 - Company names and logos belong to their owners, see `BRANDS.md`.
 
 ## Checks
@@ -66,5 +77,7 @@ npm run typecheck
 npm test            # unit, mock and integration tests
 npm run test:e2e    # the real site in the installed Chrome
 ```
+
+The test of the extension needs the browser of Playwright (`npx playwright install chromium`), because Chrome itself no longer loads extensions from the command line. Without it this test is skipped.
 
 The tests use a simulated AI and an in-memory PostgreSQL, so they cost nothing. What they cover is listed in `QA.md`.

@@ -7,6 +7,7 @@ import { createApp } from '../../src/server/app.ts'
 import { Ai, claude } from '../../src/server/ai/client.ts'
 import { Accounts, OWNER_ID } from '../../src/server/auth.ts'
 import { openDb } from '../../src/server/db.ts'
+import type { Fetch } from '../../src/server/jobs/sources.ts'
 import { QuestionStore } from '../../src/server/questions.ts'
 import { seed } from '../../src/server/seed.ts'
 import { tidyScene, type SceneInput } from '../../src/shared/scene.ts'
@@ -44,6 +45,15 @@ const PAGE = { type: 'web_search_tool_result', tool_use_id: 's1', content: [{ ty
 
 const SEARCH_FRAMES = { title: 'Binary search', frames: [1, 2].map(left => ({ caption: `The window starts at ${left}`, rows: [{ label: 'Array', cells: [3, 5, 7, 9].map((value, index) => ({ value: String(value), tone: index === left ? 'active' : 'idle' })) }] })) }
 
+const CV_FACTS = { company: 'Example Mobility', title: 'Backend Developer', since: '2024-06', school: 'Example University', degree: "Bachelor's Degree", discipline: 'Computer Science' }
+/** Answers every question of a form: the first option of a list, or a sentence. */
+function filledIn(messages: { content: unknown }[]) {
+  const prompt = JSON.stringify(messages[0]!.content), text = typeof messages[0]!.content === 'string' ? messages[0]!.content : (messages[0]!.content as { text: string }[]).map(part => part.text).join('')
+  if (/Karimov|example\.com|1234-5678/i.test(prompt)) throw new Error('the AI got contacts from the CV')
+  const questions = JSON.parse(/<questions>\n([\s\S]+)\n<\/questions>/.exec(text)![1]!) as { n: number; question: string; options?: string[] }[]
+  return questions.map(({ n, question, options }) => ({ n, answer: /leave this/i.test(question) ? [] : [options?.[0] ?? 'I build Node.js services and want to work on yours.'] }))
+}
+
 type Block = { type: string; text?: string; name?: string; id?: string; input?: unknown }
 const says = (text: string): Block[] => [{ type: 'text', text }]
 const calls = (name: string, input: unknown): Block[] => [{ type: 'tool_use', id: 'c1', name, input }]
@@ -72,6 +82,7 @@ const simulated = { beta: { messages: { stream(params: { system: string; message
       const { system } = params
       const content: Block[] = system.includes('research real job-interview') ? [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'toss interview' } }, PAGE, ...says('dossier')]
         : system.includes('research dossier') ? says(JSON.stringify(FOUND)) : system.includes('prepare a candidate') ? says(JSON.stringify(GUIDE_INPUT)) : system.includes('grade a mock') ? says(JSON.stringify(CARD))
+          : system.includes('job application') ? says(JSON.stringify({ answers: filledIn(params.messages) })) : system.includes('copy facts from a CV') ? says(JSON.stringify(CV_FACTS))
           : system.includes('study assistant') ? assistant(params.messages) : says('How many **users** do you expect? `1000` or more?')
       const drawing = content.find(block => block.name === 'draw_system')?.input as SceneInput | undefined
       if (drawing) {
@@ -89,14 +100,14 @@ const simulated = { beta: { messages: { stream(params: { system: string; message
   }
 } } } }
 
-export async function startSite() {
+export async function startSite(options: { vacancies?: Fetch } = {}) {
   const db = await openDb({ folder: null })
   const store = new QuestionStore(db)
   await seed(store)
   const accounts = new Accounts(db)
   await accounts.setLogin(OWNER_ID, LOGIN)
   await accounts.setPassword(OWNER_ID, PASSWORD)
-  const app = await createApp({ db, store, ai: new Ai(db, claude(), 50, simulated as unknown as Anthropic), requireLogin: true })
+  const app = await createApp({ db, store, ai: new Ai(db, claude(), 50, simulated as unknown as Anthropic), requireLogin: true, ...options })
   const server = await new Promise<{ url: string; close: () => void }>(resolve => {
     const listener = serve({ fetch: app.fetch, port: 0 }, info => resolve({ url: `http://localhost:${info.port}/`, close: () => { (listener as import('node:http').Server).closeAllConnections(); listener.close() } }))
   })

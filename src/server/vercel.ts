@@ -6,6 +6,7 @@ import { Ai } from './ai/client.ts'
 import { config } from './config.ts'
 import { openDb } from './db.ts'
 import { QuestionStore } from './questions.ts'
+import { fetchJson } from './jobs/sources.ts'
 import { seed } from './seed.ts'
 
 // Entry point for Vercel, which stops a function after 300 seconds.
@@ -15,7 +16,7 @@ async function start() {
   const store = new QuestionStore(db)
   await seed(store)
   const ai = new Ai(db, config.ai, config.dailyBudgetUsd)
-  const app = await createApp({ db, store, ai, requireLogin: true, serverless: { limitMs: 285_000, keepAlive: waitUntil } })
+  const app = await createApp({ db, store, ai, requireLogin: true, serverless: { limitMs: 285_000, keepAlive: waitUntil }, vacancies: fetchJson })
   return getRequestListener(app.fetch)
 }
 

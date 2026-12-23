@@ -151,6 +151,47 @@ const MIGRATIONS = [
   );
   CREATE INDEX chat_messages_user ON chat_messages (user_id, id);
   `,
+  // Vacancies are shared; the CV, the answers and the applications belong to one account.
+  `
+  CREATE TABLE vacancies (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    source text NOT NULL, board text NOT NULL, external_id text NOT NULL,
+    company text NOT NULL, title text NOT NULL, location text NOT NULL,
+    url text NOT NULL, form_url text NOT NULL,
+    role text NOT NULL,
+    years integer,
+    skills text[] NOT NULL, countries text[] NOT NULL, limits text[] NOT NULL,
+    remote boolean NOT NULL,
+    body text NOT NULL,
+    posted_at timestamptz,
+    closed boolean NOT NULL DEFAULT false,
+    UNIQUE (source, board, external_id)
+  );
+  CREATE INDEX vacancies_open ON vacancies (role) WHERE NOT closed;
+  CREATE TABLE applicants (
+    user_id integer PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    contacts jsonb NOT NULL, profile jsonb NOT NULL, facts jsonb NOT NULL, wishes jsonb NOT NULL,
+    -- Answers the person has typed into a form once: question -> answer.
+    learned jsonb NOT NULL DEFAULT '{}',
+    cv_name text NOT NULL, cv_file text NOT NULL, cv_text text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+  );
+  -- A copy of the vacancy, because the company takes its page down later.
+  CREATE TABLE applications (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    vacancy_id integer REFERENCES vacancies(id) ON DELETE SET NULL,
+    company text NOT NULL, title text NOT NULL, location text NOT NULL, url text NOT NULL,
+    status text NOT NULL CHECK (status IN ('applied','reply','interview','offer','rejected','skipped')),
+    fit integer,
+    cv_name text NOT NULL DEFAULT '',
+    answers jsonb NOT NULL DEFAULT '[]',
+    note text NOT NULL DEFAULT '',
+    applied_at timestamptz NOT NULL DEFAULT now(),
+    status_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (user_id, vacancy_id)
+  );
+  `,
 ]
 
 // Both drivers hand timestamps over as "2026-12-22 06:15:29.265+00"; the app uses ISO strings everywhere.

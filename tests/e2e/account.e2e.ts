@@ -17,7 +17,7 @@ describe('language', () => {
     await signIn(page, site.url)
     // Assert
     assert.equal(await page.locator('html').getAttribute('lang'), 'en')
-    assert.deepEqual(await page.locator('.main-nav a').allInnerTexts(), ['Today', 'Companies', 'Questions', 'Practice', 'Learn'])
+    assert.deepEqual(await page.locator('.main-nav a').allInnerTexts(), ['Today', 'Companies', 'Questions', 'Practice', 'Learn', 'Jobs'])
     assert.doesNotMatch(await page.locator('body').innerText(), /[а-яё]/i)
   })
 

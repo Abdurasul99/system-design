@@ -8,6 +8,7 @@ const ICONS = {
   play: 'M6 4l13 8-13 8z', pause: 'M8 5v14M16 5v14', back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', search: 'M10 3a7 7 0 1 0 .1 0M15 15l6 6',
   check: 'M4 12l5 5 11-11', today: 'M3 5h18v16H3zM3 10h18M8 2v5M16 2v5', list: 'M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1',
   send: 'M12 20V5M5 12l7-7 7 7', close: 'M5 5l14 14M19 5L5 19', wide: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7',
+  case: 'M3 8h18v12H3zM9 8V4h6v4M3 13h18',
   again: 'M4 12a8 8 0 1 0 3-6.2M4 3v5h5', building: 'M5 21V4h9v17M14 9h5v12M3 21h18M8 8h3M8 12h3M8 16h3',
   filter: 'M3 6h18M6 12h12M10 18h4', chat: 'M3 4h18v13H9l-6 4z', book: 'M3 4q6-2 9 1 3-3 9-1v16q-6-2-9 1-3-3-9-1zM12 5v16', spark: 'M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z',
 }

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, before, test } from 'node:test'
 import type { Page } from 'playwright-core'
+import type { JobsState } from '../../src/shared/jobs.ts'
+import { JobStore } from '../../src/server/jobs/store.ts'
+import { base64, CV, fakeBoards, THREE_BOARDS } from '../jobs.ts'
 import { GUIDE, openPage, settled, signIn, startSite, type Site, type State } from './site.ts'
 
 const axe = readFileSync('node_modules/axe-core/axe.min.js', 'utf8')
@@ -30,9 +33,15 @@ async function start() {
   const [open, done] = [await post('POST', '/api/mocks', { questionId: system, lang: 'en' }), await post('POST', '/api/mocks', { questionId: coding, lang: 'en' })]
   await post('POST', `/api/mocks/${done.id}/messages`, { content: `A long word ${'x'.repeat(90)}` })
   await post('POST', `/api/mocks/${done.id}/finish`, {})
+  await new JobStore(site.db, fakeBoards(), THREE_BOARDS).refresh()
+  const { applicant, matches } = await post('PUT', '/api/jobs/cv', { name: `CV_${'x'.repeat(60)}.txt`, data: base64(CV) }) as unknown as JobsState
+  await post('PUT', '/api/jobs/applicant', { contacts: applicant!.contacts, profile: applicant!.profile, wishes: applicant!.wishes, facts: { ...applicant!.facts, authorizedIn: ['KR'] } })
+  await post('POST', `/api/jobs/vacancies/${matches[0]!.id}/sent`, { answers: [{ question: 'Why us?', answer: `A long word ${'x'.repeat(90)}` }] })
+  const byHand = await post('POST', '/api/jobs/applications', { company: 'A company with a very long name and averyverylongunbreakablewordinsideit', title: 'Senior Backend Engineer, Payments and Platform Infrastructure (Remote)' })
+  await post('PUT', `/api/jobs/applications/${byHand.id}`, { status: 'interview', note: 'Friday 15:00' })
   const step = (index: number) => (page: Page) => page.locator('.steps button').nth(index).click()
   screens = {
-    'a new person': [['welcome', ''], ['position and date', '', page => page.locator('.company-card').first().click()], ['assistant', 'learn', page => page.locator('.ask-ai').click()], ['no interviews', 'practice'], ['own account', 'account']],
+    'a new person': [['welcome', ''], ['position and date', '', page => page.locator('.company-card').first().click()], ['assistant', 'learn', page => page.locator('.ask-ai').click()], ['no interviews', 'practice'], ['no CV', 'jobs'], ['own account', 'account']],
     'plan and questions': [
       ['today', ''], ['companies', 'companies'], ['every company', 'companies', page => page.locator('.finder > .secondary').click()], ['company page', 'companies/Uber'], ['company without questions', 'companies/Netflix'], ['unknown company', 'companies/Zzz%20Corp'], ['target form', '', page => page.locator('.title-row .secondary').click()], ['questions', 'questions'], ['company', 'questions?company=Uber'],
       ['AI search', 'questions?company=Meta&role=SWE'], ['nothing found', 'questions?company=Stripe&category=behavioral'], ['missing question', 'questions/99999'],
@@ -42,6 +51,10 @@ async function start() {
       ['system design', `questions/${system}`, step(1)], ['no walkthrough', `questions/${system}`, step(3)], ['behavioral', `questions/${story}`, step(1)], ['behavioral answer', `questions/${story}`, step(2)],
     ],
     'practice and account': [['interview', `practice/${open.id}`], ['score', `practice/${done.id}`], ['list', 'practice'], ['missing interview', 'practice/999'], ['account', 'account']],
+    jobs: [
+      ['vacancies', 'jobs'], ['filter', 'jobs', page => page.locator('.job-filter summary').click()], ['how to install', 'jobs', page => page.locator('.install .primary').click()], ['applications', 'jobs/applications'],
+      ['what was sent', 'jobs/applications', async page => { for (const summary of await page.locator('.sent-details summary').all()) await summary.click() }], ['add by hand', 'jobs/applications', page => page.locator('.add-by-hand').click()], ['details', 'jobs/profile'],
+    ],
     learning: [
       ['stages', 'learn'], ['LLD', 'learn/stages/low-level-design'], ['lessons', 'learn/lessons'], ['lesson', 'learn/lessons/3'], ['new lesson', 'learn/lessons/23'], ['algorithm', 'learn/algorithms/hashing'], ['cases', 'learn/cases'], ['case', 'learn/cases/5'],
       ['no case', 'learn/cases', page => page.locator('input[type=search]').fill('zzzz')], ['glossary', 'learn/glossary'],

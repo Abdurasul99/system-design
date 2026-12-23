@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { strToU8, zipSync } from 'fflate'
+import { knownAnswer, learnKey, toLearn, type Person } from '../../src/server/jobs/answers.ts'
+import { kindOf, readCv } from '../../src/server/jobs/cv.ts'
+import {
+  contactsIn, countriesIn, DEFAULT_WISHES, EMPTY_FACTS, fitOf, isFaang, isHidden, limitsIn, matchAll, missingFacts, monthsOfWork, plainText, profileIn, roleOf, skillsIn, withoutContacts, yearsIn,
+  type FormField, type Vacancy,
+} from '../../src/shared/jobs.ts'
+import { CV } from '../jobs.ts'
+
+const NOW = new Date('2026-12-23')
+const contacts = contactsIn(CV), profile = profileIn(CV, NOW)
+const facts = { ...EMPTY_FACTS, authorizedIn: ['KR'] }
+let id = 0
+const vacancy = (part: Partial<Vacancy> = {}): Vacancy => ({ id: ++id, company: 'Example', title: `Backend Engineer ${id}`, location: 'Seoul', url: '', role: 'backend', years: 2, skills: ['Node.js', 'PostgreSQL', 'Docker'], countries: ['KR'], remote: false, limits: [], postedAt: null, ...part })
+
+test('technologies: whole names, not parts of other words', () => {
+  for (const [text, has, not] of [
+    ['JavaScript only', 'JavaScript', 'Java'], ['Java and Kotlin', 'Java', 'JavaScript'], ['written in Go, Rust', 'Go', 'C'], ['C/C++ and Linux', 'C', 'C#'], ['Node.js services', 'Node.js', 'Next.js'],
+  ] as const) { const found = skillsIn(text); assert.ok(found.includes(has), `${has} in "${text}"`); assert.ok(!found.includes(not), `no ${not} in "${text}"`) }
+  assert.ok(!skillsIn('We go to the office and go above and beyond. Go live quickly').includes('Go'))
+})
+
+test('titles: only work of developers', () => {
+  for (const [title, role] of [['Senior Backend Engineer', 'backend'], ['Full-Stack Developer', 'fullstack'], ['백엔드 개발자', 'backend'], ['Machine Learning Engineer', 'ml'], ['Software Engineer II', 'software'], ['Sales Engineer', null], ['Product Designer', null], ['Mechanical Engineer', null], ['Recruiter', null]] as const) assert.equal(roleOf(title), role, title)
+})
+
+test('years: the number of the text, corrected by the title', () => {
+  for (const [title, text, years] of [
+    ['Backend Engineer', '3+ years of professional experience', 3], ['Backend Engineer', 'at least 2 to 4 years of software experience', 2], ['Backend Engineer', 'Our company was founded 10 years ago', null], ['백엔드 개발자', '경력 3년 이상 개발 경험', 3],
+    ['Principal Engineer', '3+ years of experience', 6], ['Senior Engineer', '', 5], ['Software Engineer Intern', '5 years of experience', -1], ['Junior Developer', '', 0],
+  ] as const) assert.equal(yearsIn(title, text), years, `${title}: ${text}`)
+})
+
+test('places and what closes the door', () => {
+  assert.deepEqual(countriesIn('Berlin, Germany; Seoul'), ['KR', 'DE'])
+  assert.deepEqual(countriesIn('Remote'), [])
+  assert.ok(limitsIn('We are unable to sponsor visas').includes('no_visa'))
+  assert.ok(limitsIn('An active security clearance is required').includes('us_person'))
+  assert.ok(limitsIn('Fluent German is a must').includes('language:German'))
+  assert.deepEqual(limitsIn('German is a plus. Fluent English or German'), [])
+})
+
+test('a description loses its HTML, also when it was escaped twice', () => {
+  assert.equal(plainText('&lt;p&gt;R&amp;amp;D &lt;b&gt;team&lt;/b&gt;&lt;/p&gt;&lt;li&gt;one&lt;/li&gt;'), 'R&D team\none')
+  assert.equal(plainText('<script>alert(1)</script><p>Hi&nbsp;there</p>'), 'Hi there')
+})
+
+test('fit: a suitable vacancy passes 70, another level or craft does not', () => {
+  const score = (part: Partial<Vacancy>) => fitOf(profile, facts, vacancy(part))
+  assert.equal(score({}).score, 100)
+  assert.ok(score({ years: 8 }).score < 80 && score({ years: 8 }).score < score({ years: 4 }).score)
+  assert.ok(score({ years: 6, skills: ['Scala', 'Hadoop', 'Flink', 'Cassandra'] }).score < 70)
+  assert.deepEqual(score({ skills: ['Node.js', 'Scala'] }).lack, ['Scala'])
+  assert.equal(score({ role: 'embedded' }).blocked, 'role')
+  assert.equal(score({ limits: ['no_visa'], countries: ['DE'] }).blocked, 'no_visa')
+  assert.equal(score({ limits: ['no_visa'] }).blocked, null)
+  assert.equal(score({ limits: ['us_person'], countries: ['US'] }).blocked, 'us_person')
+  assert.equal(score({ limits: ['language:German'] }).blocked, 'language:German')
+  assert.equal(score({ limits: ['language:Korean'] }).blocked, null)
+  // One known technology in a short text is not a reason to be sure.
+  assert.ok(score({ skills: [], years: null }).score < 80)
+})
+
+test('FAANG and hidden companies: the whole name counts', () => {
+  for (const name of ['Google', 'Google DeepMind', 'Meta', 'Amazon Web Services', 'Netflix', 'Apple', 'Microsoft', 'Twitch', 'LinkedIn']) assert.ok(isFaang(name), name)
+  for (const name of ['Metabase', 'MetaMask', 'Appleton', 'GitLab', 'Amplitude', 'Pineapple']) assert.ok(!isFaang(name), name)
+  assert.ok(isHidden({ hideFaang: false, hidden: ['git-lab', 'Stripe '] }, 'stripe'))
+  assert.ok(!isHidden({ hideFaang: false, hidden: [''] }, 'Google'))
+})
+
+test('the list: threshold, regions, limits per company, nothing twice', () => {
+  const applicant = { profile, facts, wishes: { ...DEFAULT_WISHES, perCompany: 2 } }
+  const same = { title: 'Backend Engineer', company: 'Twice' }
+  const [sent, old] = [vacancy({ company: 'Sent' }), vacancy({ company: 'Old' })]
+  const list = [vacancy(), vacancy(), vacancy(), vacancy({ ...same, location: 'Seoul' }), vacancy({ ...same, location: 'Busan' }), vacancy({ countries: ['US'] }), vacancy({ years: 9, skills: ['Scala', 'Hadoop', 'Spark'] }), vacancy({ company: 'Google' }), sent, old, vacancy({ company: 'Sent' }), vacancy({ company: 'Sent' })]
+  const at = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString()
+  const { matches, counts } = matchAll(applicant, list, [{ vacancyId: sent.id, company: 'Sent', status: 'applied', appliedAt: at(3) }, { vacancyId: old.id, company: 'Old', status: 'skipped', appliedAt: at(3) }], NOW.getTime())
+  const companies = matches.map(match => match.company)
+  assert.equal(companies.filter(name => name === 'Example').length, 2)
+  assert.equal(companies.filter(name => name === 'Twice').length, 1)
+  assert.equal(companies.filter(name => name === 'Sent').length, 1)
+  assert.ok(!companies.includes('Google') && !companies.includes('Old'))
+  assert.deepEqual({ below: counts.below, faang: counts.faang, fit: counts.fit }, { below: 1, faang: 1, fit: 4 })
+  assert.equal(matchAll({ ...applicant, wishes: { ...applicant.wishes, hideFaang: false } }, list, []).matches.filter(match => match.company === 'Google').length, 1)
+})
+
+test('a CV: contacts, years, roles', () => {
+  assert.deepEqual(contacts, { firstName: 'Aziz', lastName: 'Karimov', email: 'aziz.karimov@example.com', phone: '+82 10-1234-5678', city: 'Seoul', country: 'South Korea', linkedin: 'https://linkedin.com/in/aziz-karimov', github: 'https://github.com/azizk', website: '' })
+  assert.equal(profile.years, 3)
+  assert.ok(profile.roles.includes('backend'))
+  assert.deepEqual(profile.languages, ['English', 'Korean'])
+  // Study does not count and two jobs at the same time count once.
+  assert.equal(monthsOfWork('EXPERIENCE\nA\nJan 2024 - Dec 2024\nB\nJun 2024 - Dec 2024\nEDUCATION\nX University\n2018 - 2022', NOW), 11)
+  assert.deepEqual(missingFacts({ contacts: { ...contacts, phone: ' ' }, facts: EMPTY_FACTS }), ['phone', 'authorizedIn'])
+})
+
+test('the AI never sees who the person is', () => {
+  const clean = withoutContacts(`${CV}\nAddress: 12 Example street\nDate of birth: 1999-01-01\nKarimov Aziz, t.me/azizk, www.azizk.dev`, contacts)
+  assert.doesNotMatch(clean, /aziz|karimov|1234-5678|example\.com|Example street|1999-01-01|Seoul/i)
+  assert.match(clean, /Example Mobility[\s\S]+Node\.js/)
+})
+
+test('files: PDF, DOCX and TXT by their content, not by their name', async () => {
+  const docx = zipSync({ 'word/document.xml': strToU8('<w:document><w:p><w:r><w:t>AZIZ</w:t></w:r><w:r><w:tab/><w:t>R&amp;D</w:t></w:r></w:p><w:p><w:t>Node.js</w:t></w:p></w:document>'), 'word/_rels/document.xml.rels': strToU8('<Relationship Target="https://github.com/azizk"/><Relationship Target="styles.xml"/>') })
+  assert.equal(kindOf(docx, 'CV.docx'), 'docx')
+  assert.equal(await readCv(docx, 'docx'), 'AZIZ\tR&D\nNode.js\n\nhttps://github.com/azizk')
+  const stream = 'BT /F1 12 Tf 72 700 Td (Backend Developer) Tj 0 -20 Td (Node.js, PostgreSQL) Tj ET'
+  const pdf = strToU8(`%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length ${stream.length}>>stream\n${stream}\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF`)
+  assert.equal(kindOf(pdf, 'whatever.txt'), 'pdf')
+  assert.equal(await readCv(pdf, 'pdf'), 'Backend Developer\nNode.js, PostgreSQL')
+  assert.equal(kindOf(strToU8('MZ program'), 'CV.pdf'), null)
+  assert.equal(kindOf(docx, 'photos.zip'), null)
+})
+
+const person: Person = { contacts, profile, facts: { ...facts, visa: 'E-7', salary: '', startDate: 'One month after an offer', relocate: 'yes', company: 'Example Mobility', title: 'Backend Developer', since: '2024-06', degree: "Bachelor's Degree", privacy: true }, learned: {}, cvText: CV }
+const korea = { company: 'GitLab', title: 'Backend Engineer', countries: ['KR'] }, germany = { ...korea, countries: ['DE'] }
+const YES_NO = ['Yes', 'No']
+const ask = (label: string, options: string[] = [], where = korea, more: Partial<FormField> = {}) => knownAnswer({ id: 'x', label, options, type: options.length ? 'one' : 'text', required: true, ...more }, person, where)
+
+test('answers from facts: contacts, permits, dates', () => {
+  for (const [label, options, where, answer] of [
+    ['First Name', [], korea, ['Aziz']], ['Preferred Last Name', [], korea, ['Karimov']], ['Full name', [], korea, ['Aziz Karimov']], ['Email', [], korea, ['aziz.karimov@example.com']], ['LinkedIn Profile', [], korea, ['https://linkedin.com/in/aziz-karimov']],
+    ['Country', ['Japan +81', 'South Korea +82'], korea, ['South Korea +82']], ['What is your current country of residence?', ['Japan', 'South Korea'], korea, ['South Korea']],
+    ['Are you legally authorized to work in the country of this job?', YES_NO, korea, ['Yes']], ['Are you legally authorized to work in Germany?', YES_NO, korea, ['No']],
+    ['Will you now or in the future require sponsorship for a visa?', YES_NO, korea, ['No']], ['Will you now or in the future require sponsorship for a visa?', YES_NO, germany, ['Yes']],
+    ['Will you require visa sponsorship to remain in your current location?', YES_NO, germany, ['No']], ['Can you work without sponsorship?', YES_NO, germany, ['No']],
+    ['In what countries do you have the unrestricted right to work?', [], germany, ['South Korea']],
+    ['How did you hear about GitLab?', ['LinkedIn', 'GitLab careers page'], korea, ['GitLab careers page']], ['Have you previously worked at GitLab?', YES_NO, korea, ['No']],
+    ['Start date month', ['June', 'July'], korea, ['June']], ['Start date year', [], korea, ['2024']], ['When could you start?', [], korea, ['One month after an offer']], ['Are you open to relocation?', YES_NO, korea, ['Yes']],
+    ['Gender', ['Male', 'Female', 'Decline To Self Identify'], korea, ['Decline To Self Identify']],
+    ['I have read the privacy notice', ['Acknowledge'], korea, ['Acknowledge']],
+  ] as const) assert.deepEqual(ask(label, [...options], where as typeof korea), answer, label)
+})
+
+test('left to the person: promises, citizenship, two questions in one', () => {
+  for (const [label, options, where] of [
+    ['I certify that my answers are accurate', ['I agree'], korea], ['I agree to the arbitration agreement and privacy policy', ['I agree'], korea], ['I have read the privacy notice and certify that this is accurate', ['Yes'], korea],
+    ['Is your country of citizenship one of the following countries?', YES_NO, korea], ['Are you bound by a non-compete?', YES_NO, korea], ['Did you use AI tools to write this application?', YES_NO, korea],
+    ['Are you authorized to work in Germany and will you need sponsorship?', YES_NO, germany], ['What is your expected salary?', [], korea], ['Will you require sponsorship?', YES_NO, { ...korea, countries: ['KR', 'DE'] }], ['Gender', ['Male', 'Female'], korea],
+  ] as const) assert.equal(ask(label, [...options], where as typeof korea), null, label)
+  assert.equal(ask('Describe a system you are proud of', [], korea, { type: 'long' }), undefined)
+})
+
+test('what was typed once is remembered, but not promises, private matters and texts about one company', () => {
+  assert.equal(learnKey('Why GitLab? *', 'GitLab'), learnKey('Why Stripe?', 'Stripe'))
+  const learned = toLearn([
+    { question: 'Notice about your expected salary', answer: '80,000 EUR' }, { question: 'Are you bound by a non-compete?', answer: 'No' }, { question: 'Why GitLab?', answer: 'I use it daily' }, { question: 'Gender', answer: 'Male' },
+    { question: 'I certify that this is accurate', answer: 'Yes' }, { question: 'First Name', answer: 'Aziz' }, { question: 'Favourite product', answer: 'GitLab CI' }, { question: 'Tell us more', answer: 'x'.repeat(300) }, { question: 'Will you require sponsorship?', answer: 'No' },
+  ], person, { ...korea, countries: ['KR', 'DE'] })
+  assert.deepEqual(learned, { 'notice about your expected salary': '80,000 EUR', 'are you bound by a non compete': 'No' })
+})

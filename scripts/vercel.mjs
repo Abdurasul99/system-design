@@ -22,4 +22,6 @@ writeFileSync(`${out}/config.json`, JSON.stringify({
     { src: '/api/(.*)', dest: '/api' },
     { handle: 'filesystem' },
   ],
+  // Once a day the vacancies are collected even when nobody opens the site.
+  crons: [{ path: '/api/cron/vacancies', schedule: '0 21 * * *' }],
 }))

@@ -1,0 +1,139 @@
+import type { Applicant, Application, ApplicationStatus, JobsState, Vacancy } from '../../shared/jobs.ts'
+import { EMPTY_FACTS, matchAll } from '../../shared/jobs.ts'
+import type { Db } from '../db.ts'
+import { BOARDS } from './boards.ts'
+import { describeFound, readBoard, readTexts, type Fetch } from './sources.ts'
+
+interface VacancyRow { id: number; company: string; title: string; location: string; url: string; role: Vacancy['role']; years: number | null; skills: string[]; countries: string[]; limits: string[]; remote: boolean; posted_at: string | null }
+interface ApplicantRow extends Pick<Applicant, 'contacts' | 'profile' | 'facts' | 'wishes'> { learned: Record<string, string>; cv_name: string; cv_text: string; updated_at: string }
+interface ApplicationRow { id: number; vacancy_id: number | null; company: string; title: string; location: string; url: string; status: ApplicationStatus; fit: number | null; cv_name: string; answers: Application['answers']; note: string; applied_at: string; status_at: string }
+export interface OpenVacancy extends Vacancy { formUrl: string; body: string; board: string }
+
+const toVacancy = (row: VacancyRow): Vacancy => ({ id: row.id, company: row.company, title: row.title, location: row.location, url: row.url, role: row.role, years: row.years, skills: row.skills, countries: row.countries, limits: row.limits, remote: row.remote, postedAt: row.posted_at })
+const COLUMNS = 'id, company, title, location, url, role, years, skills, countries, limits, remote, posted_at'
+const BODY_LIMIT = 4000
+const STALE_HOURS = 6
+const CACHE_MS = 10 * 60_000
+
+export class JobStore {
+  /** Thousands of rows that change a few times per day: not worth reading for every click. */
+  private open: { at: number; version: string | null; list: Vacancy[] } | null = null
+
+  constructor(private readonly db: Db, private readonly get: Fetch | undefined, private readonly boards = BOARDS) {}
+
+  // ---- Vacancies ----
+  private async state() {
+    const [row] = await this.db.query<{ value: { startedAt: string; updatedAt: string | null } }>("SELECT value FROM settings WHERE key = 'vacancies'")
+    return row?.value ?? null
+  }
+  /** Reads all boards again when the last time was long ago. Only one server does it at a time. */
+  async refresh(signal = AbortSignal.timeout(270_000)): Promise<boolean> {
+    if (!this.get) return false
+    const startedAt = new Date().toISOString()
+    const claimed = await this.db.query(`
+      INSERT INTO settings (key, value) VALUES ('vacancies', jsonb_build_object('startedAt', $1::text, 'updatedAt', NULL))
+      ON CONFLICT (key) DO UPDATE SET value = settings.value || jsonb_build_object('startedAt', $1::text)
+      WHERE (settings.value->>'startedAt')::timestamptz < now() - interval '6 minutes'
+        AND coalesce((settings.value->>'updatedAt')::timestamptz, 'epoch') < now() - $2 * interval '1 hour'
+      RETURNING key`, [startedAt, STALE_HOURS])
+    if (!claimed.length) return false
+    const queue = [...this.boards]
+    const work = async () => {
+      for (let board = queue.shift(); board; board = queue.shift()) {
+        // A company that moved elsewhere or does not answer keeps its old vacancies until the next time.
+        await this.readOne(board, signal).catch(error => console.error(`Vacancies of ${board!.company} were not read: ${(error as Error).message}`))
+      }
+    }
+    await Promise.all(Array.from({ length: 8 }, work))
+    await this.db.query("UPDATE settings SET value = value || jsonb_build_object('updatedAt', $1::text) WHERE key = 'vacancies'", [new Date().toISOString()])
+    return true
+  }
+  private async readOne({ source, board, company }: (typeof BOARDS)[number], signal: AbortSignal) {
+    const found = await readBoard(source, board, this.get!, signal)
+    const known = new Set((await this.db.query<{ external_id: string }>('SELECT external_id FROM vacancies WHERE source = $1 AND board = $2 AND NOT closed', [source, board])).map(row => row.external_id))
+    const fresh = found.filter(entry => !known.has(entry.externalId))
+    const asked = fresh.filter(entry => entry.text === null).map(entry => entry.externalId)
+    const texts = asked.length ? await readTexts(board, asked, this.get!, signal) : new Map<string, string>()
+    const rows = fresh.flatMap(entry => {
+      const text = entry.text ?? texts.get(entry.externalId) ?? ''
+      const about = describeFound(entry, text)
+      return about && entry.formUrl ? [{ external_id: entry.externalId, title: entry.title.trim(), location: entry.location, url: entry.url || entry.formUrl, form_url: entry.formUrl, posted_at: entry.postedAt, body: text.slice(0, BODY_LIMIT), ...about }] : []
+    })
+    if (rows.length) {
+      await this.db.query(`
+        INSERT INTO vacancies (source, board, company, external_id, title, location, url, form_url, posted_at, body, role, years, skills, countries, limits, remote)
+        SELECT $1, $2, $3, x.external_id, x.title, x.location, x.url, x.form_url, x.posted_at, x.body, x.role, x.years, x.skills, x.countries, x.limits, x.remote
+        FROM jsonb_to_recordset($4::jsonb) AS x(external_id text, title text, location text, url text, form_url text, posted_at timestamptz, body text, role text, years integer, skills text[], countries text[], limits text[], remote boolean)
+        ON CONFLICT (source, board, external_id) DO UPDATE SET closed = false, body = excluded.body, title = excluded.title, location = excluded.location`, [source, board, company, JSON.stringify(rows)])
+    }
+    // Kept as a mark, so the same vacancy is recognised when it comes back.
+    await this.db.query("UPDATE vacancies SET closed = true, body = '' WHERE source = $1 AND board = $2 AND NOT closed AND NOT (external_id = ANY($3))", [source, board, found.map(entry => entry.externalId)])
+  }
+  private async vacancies(version: string | null): Promise<Vacancy[]> {
+    if (this.open && this.open.version === version && Date.now() - this.open.at < CACHE_MS) return this.open.list
+    const list = (await this.db.query<VacancyRow>(`SELECT ${COLUMNS} FROM vacancies WHERE NOT closed`)).map(toVacancy)
+    this.open = { at: Date.now(), version, list }
+    return list
+  }
+  async vacancy(id: number): Promise<OpenVacancy | null> {
+    const [row] = await this.db.query<VacancyRow & { form_url: string; body: string; board: string }>(`SELECT ${COLUMNS}, form_url, body, board FROM vacancies WHERE id = $1`, [id])
+    return row ? { ...toVacancy(row), formUrl: row.form_url, body: row.body, board: row.board } : null
+  }
+
+  // ---- The person ----
+  async applicant(userId: number): Promise<(Applicant & { learned: Record<string, string>; cvText: string }) | null> {
+    const [row] = await this.db.query<ApplicantRow>('SELECT contacts, profile, facts, wishes, learned, cv_name, cv_text, updated_at FROM applicants WHERE user_id = $1', [userId])
+    return row ? { contacts: row.contacts, profile: row.profile, facts: { ...EMPTY_FACTS, ...row.facts }, wishes: row.wishes, learned: row.learned, cvName: row.cv_name, cvText: row.cv_text, updatedAt: row.updated_at } : null
+  }
+  async cvFile(userId: number) {
+    const [row] = await this.db.query<{ cv_name: string; cv_file: string }>('SELECT cv_name, cv_file FROM applicants WHERE user_id = $1', [userId])
+    return row ? { name: row.cv_name, base64: row.cv_file } : null
+  }
+  async saveCv(userId: number, cv: { name: string; base64: string; text: string }, about: Pick<Applicant, 'contacts' | 'profile' | 'facts' | 'wishes'>) {
+    await this.db.query(`
+      INSERT INTO applicants (user_id, contacts, profile, facts, wishes, cv_name, cv_file, cv_text) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+      ON CONFLICT (user_id) DO UPDATE SET contacts = $2, profile = $3, facts = $4, wishes = $5, cv_name = $6, cv_file = $7, cv_text = $8, updated_at = now()`,
+    [userId, JSON.stringify(about.contacts), JSON.stringify(about.profile), JSON.stringify(about.facts), JSON.stringify(about.wishes), cv.name, cv.base64, cv.text])
+  }
+  async saveAbout(userId: number, about: Pick<Applicant, 'contacts' | 'profile' | 'facts' | 'wishes'>) {
+    return (await this.db.query('UPDATE applicants SET contacts = $2, profile = $3, facts = $4, wishes = $5, updated_at = now() WHERE user_id = $1 RETURNING user_id',
+      [userId, JSON.stringify(about.contacts), JSON.stringify(about.profile), JSON.stringify(about.facts), JSON.stringify(about.wishes)])).length > 0
+  }
+  async learn(userId: number, answers: Record<string, string>) {
+    if (Object.keys(answers).length) await this.db.query('UPDATE applicants SET learned = learned || $2::jsonb WHERE user_id = $1', [userId, JSON.stringify(answers)])
+  }
+  /** The CV with everything read from it. The list of sent applications stays. */
+  async forget(userId: number) {
+    await this.db.query('DELETE FROM applicants WHERE user_id = $1', [userId])
+  }
+
+  // ---- Applications ----
+  async applications(userId: number, id: number | null = null): Promise<Application[]> {
+    const rows = await this.db.query<ApplicationRow>('SELECT * FROM applications WHERE user_id = $1 AND ($2::int IS NULL OR id = $2) ORDER BY applied_at DESC, id DESC', [userId, id])
+    return rows.map(row => ({ id: row.id, vacancyId: row.vacancy_id, company: row.company, title: row.title, location: row.location, url: row.url, status: row.status, fit: row.fit, cvName: row.cv_name, answers: row.answers, note: row.note, appliedAt: row.applied_at, statusAt: row.status_at }))
+  }
+  /** `changed`: false when this vacancy had already been sent; the first record of what was sent is never overwritten. */
+  async record(userId: number, entry: Pick<Application, 'vacancyId' | 'company' | 'title' | 'location' | 'url' | 'status' | 'fit' | 'cvName' | 'answers'>): Promise<{ application: Application; changed: boolean }> {
+    const [row] = await this.db.query<{ id: number }>(`
+      INSERT INTO applications (user_id, vacancy_id, company, title, location, url, status, fit, cv_name, answers) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+      ON CONFLICT (user_id, vacancy_id) DO UPDATE SET status = $7, cv_name = $9, answers = $10, applied_at = now(), status_at = now() WHERE applications.status = 'skipped' AND $7 <> 'skipped'
+      RETURNING id`, [userId, entry.vacancyId, entry.company, entry.title, entry.location, entry.url, entry.status, entry.fit, entry.cvName, JSON.stringify(entry.answers)])
+    const id = row?.id ?? (await this.db.query<{ id: number }>('SELECT id FROM applications WHERE user_id = $1 AND vacancy_id = $2', [userId, entry.vacancyId]))[0]!.id
+    return { application: (await this.applications(userId, id))[0]!, changed: Boolean(row) }
+  }
+  async change(userId: number, id: number, status: ApplicationStatus, note: string) {
+    await this.db.query('UPDATE applications SET status_at = CASE WHEN status = $3 THEN status_at ELSE now() END, status = $3, note = $4 WHERE user_id = $1 AND id = $2', [userId, id, status, note])
+    return (await this.applications(userId, id))[0] ?? null
+  }
+
+  // ---- Everything for the page ----
+  async overview(userId: number): Promise<JobsState> {
+    const [person, applications, state] = await Promise.all([this.applicant(userId), this.applications(userId), this.state()])
+    const refreshing = state !== null && Date.now() - Date.parse(state.startedAt) < 6 * 60_000 && Date.parse(state.updatedAt ?? '1970-01-01') < Date.parse(state.startedAt)
+    const base = { applications, updatedAt: state?.updatedAt ?? null, refreshing }
+    if (!person) return { applicant: null, matches: [], counts: { all: 0, fit: 0, below: 0, blocked: 0, faang: 0 }, ...base }
+    const { learned: _learned, cvText: _text, ...applicant } = person
+    return { applicant, ...matchAll(applicant, await this.vacancies(base.updatedAt), applications), ...base }
+  }
+  isStale = async () => { const state = await this.state(); return Date.now() - Date.parse(state?.updatedAt ?? '1970-01-01') > STALE_HOURS * 3_600_000 }
+}

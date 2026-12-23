@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { Accounts } from '../../src/server/auth.ts'
+import { JobStore } from '../../src/server/jobs/store.ts'
+import type { Applicant, Application, JobsState } from '../../src/shared/jobs.ts'
+import { setup, text } from '../helpers.ts'
+import { base64, CV, fakeBoards, published, THREE_BOARDS } from '../jobs.ts'
+
+const cv = { name: 'Aziz CV.txt', data: base64(CV) }
+const about = ({ contacts, profile, facts, wishes }: Applicant) => ({ contacts, profile, facts, wishes })
+/** A site with collected vacancies and an uploaded CV that is ready for sending. */
+async function ready(t: import('node:test').TestContext, replies: Parameters<typeof setup>[1] = []) {
+  const site = await setup(t, replies)
+  await new JobStore(site.db, fakeBoards(), THREE_BOARDS).refresh()
+  const state = await site.json<JobsState>('PUT', '/api/jobs/cv', cv)
+  await site.call('PUT', '/api/jobs/applicant', { ...about(state.applicant!), facts: { ...state.applicant!.facts, authorizedIn: ['KR'] } })
+  return { ...site, state }
+}
+
+test('collecting: only work of developers, texts only for new vacancies, closed ones disappear', async t => {
+  const { db } = await setup(t)
+  const boards = published(), get = fakeBoards(boards), store = new JobStore(db, get, THREE_BOARDS)
+  assert.equal(await store.refresh(), true)
+  const titles = async () => (await db.query<{ title: string }>('SELECT title FROM vacancies WHERE NOT closed ORDER BY title')).map(row => row.title)
+  assert.deepEqual(await titles(), ['Backend Developer', 'Backend Developer', 'Backend Engineer', 'Principal Backend Engineer', 'Software Engineer, Backend'])
+  assert.equal(await store.refresh(), false, 'fresh vacancies are not read again')
+  // Act: seven hours later one vacancy is gone and one is new.
+  await db.query("UPDATE settings SET value = jsonb_build_object('startedAt', now() - interval '7 hours', 'updatedAt', now() - interval '7 hours') WHERE key = 'vacancies'")
+  boards.gitlab.splice(1, 1, { ...boards.gitlab[0]!, id: 15, title: 'Backend Engineer, Payments' })
+  get.asked.length = 0
+  assert.equal(await store.refresh(), true)
+  assert.deepEqual(get.asked.filter(url => url.includes('gitlab')).map(url => url.split('/boards/')[1]), ['gitlab/jobs', 'gitlab/jobs/15'])
+  assert.deepEqual(await titles(), ['Backend Developer', 'Backend Developer', 'Backend Engineer', 'Backend Engineer, Payments', 'Software Engineer, Backend'])
+})
+
+test('collecting: a company that does not answer keeps its vacancies, two servers do not collect together', async t => {
+  const { db } = await setup(t)
+  const get = fakeBoards(), store = new JobStore(db, get, THREE_BOARDS)
+  assert.deepEqual((await Promise.all([store.refresh(), new JobStore(db, get, THREE_BOARDS).refresh()])).sort(), [false, true])
+  await db.query("UPDATE settings SET value = jsonb_build_object('startedAt', now() - interval '7 hours', 'updatedAt', now() - interval '7 hours') WHERE key = 'vacancies'")
+  const quiet = console.error; console.error = () => {}
+  try { await new JobStore(db, async () => { throw new Error('503') }, THREE_BOARDS).refresh() } finally { console.error = quiet }
+  assert.equal((await db.query('SELECT id FROM vacancies WHERE NOT closed')).length, 5)
+})
+
+test('matches appear with the answer to the upload', async t => {
+  const { state } = await ready(t)
+  assert.equal(state.applicant?.contacts.firstName, 'Aziz')
+  assert.deepEqual(state.matches.map(match => match.company).sort(), ['GitLab', 'Legora', 'Octopus Energy'])
+  assert.ok(state.matches.every(match => match.fit.score >= 70))
+  assert.deepEqual({ below: state.counts.below, blocked: state.counts.blocked }, { below: 1, blocked: 1 })
+})
+
+test('files that are no CV are refused with a reason', async t => {
+  const { call } = await setup(t)
+  const put = async (name: string, data: string) => { const response = await call('PUT', '/api/jobs/cv', { name, data }); return [response.status, (await response.json() as { error: string }).error] }
+  assert.deepEqual(await put('photo.png', base64('\x89PNG')), [400, 'cv_type'])
+  assert.deepEqual(await put('CV.pdf', base64('%PDF-1.4 broken')), [422, 'cv_unreadable'])
+  assert.deepEqual(await put('CV.docx', base64('PK\x03\x04broken')), [422, 'cv_unreadable'])
+  assert.deepEqual(await put('CV.txt', 'not base64!'), [400, 'invalid'])
+  assert.deepEqual(await put('CV.txt', base64('x'.repeat(3_000_100))), [400, 'invalid'])
+})
+
+test('the CV comes back unchanged and always as a download', async t => {
+  const { call } = await ready(t)
+  const response = await call('GET', '/api/jobs/cv')
+  assert.equal(await response.text(), CV)
+  assert.equal(response.headers.get('content-disposition'), "attachment; filename*=UTF-8''Aziz%20CV.txt")
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
+})
+
+test('a newer CV keeps corrected contacts, answers and wishes', async t => {
+  const { json, state } = await ready(t)
+  const mine = about(state.applicant!)
+  await json('PUT', '/api/jobs/applicant', { ...mine, contacts: { ...mine.contacts, phone: '+82 10-9999-9999' }, facts: { ...mine.facts, visa: 'E-7' }, wishes: { ...mine.wishes, minFit: 80 } })
+  const { applicant } = await json<JobsState>('PUT', '/api/jobs/cv', { name: 'new.txt', data: base64(CV.replace('Redis cache', 'Redis cache, Terraform')) })
+  assert.deepEqual([applicant!.contacts.phone, applicant!.facts.visa, applicant!.wishes.minFit, applicant!.cvName], ['+82 10-9999-9999', 'E-7', 80, 'new.txt'])
+  assert.ok(applicant!.profile.skills.includes('Terraform'))
+})
+
+test('the extension gets forms only when the details are complete', async t => {
+  const { json, call, state } = await ready(t)
+  const next = await json<{ vacancies: { formUrl: string; company: string; id: number }[]; sent: number; perDay: number }>('GET', '/api/jobs/next?count=2')
+  assert.equal(next.vacancies.length, 2)
+  assert.deepEqual([next.sent, next.perDay], [0, 50])
+  const rest = await json<typeof next>('GET', `/api/jobs/next?count=5&skip=${next.vacancies.map(entry => entry.id).join(',')}`)
+  assert.equal(rest.vacancies.length, 1)
+  assert.deepEqual([...next.vacancies, ...rest.vacancies].map(entry => new URL(entry.formUrl).host).sort(), ['job-boards.greenhouse.io', 'jobs.ashbyhq.com', 'jobs.lever.co'])
+  await call('PUT', '/api/jobs/applicant', { ...about(state.applicant!), facts: { ...state.applicant!.facts, authorizedIn: null } })
+  assert.equal((await call('GET', '/api/jobs/next')).status, 409)
+})
+
+test('answers: facts first, the AI only for open questions and without contacts', async t => {
+  const { json, requests, state } = await ready(t, [text({ answers: [{ n: 0, answer: ['I build Node.js services.'] }, { n: 1, answer: ['Maybe'] }, { n: 2, answer: ['Dear [name]'] }] })])
+  const { id } = state.matches.find(match => match.company === 'GitLab')!
+  const field = (id: string, label: string, options: string[] = [], type = options.length ? 'one' : 'text') => ({ id, label, options, type, required: true })
+  const { answers, error } = await json<{ answers: Record<string, string[]>; error: null }>('POST', `/api/jobs/vacancies/${id}/answers`, { fields: [
+    field('name', 'First Name'), field('visa', 'Do you require sponsorship?', ['Yes', 'No']), field('why', 'Why this team?', [], 'long'), field('pick', 'Favourite editor?', ['Vim', 'Emacs']), field('greet', 'Anything else?', [], 'long'), field('law', 'I certify that this is true', ['I agree']),
+  ] })
+  assert.equal(error, null)
+  // An option that does not exist and a text with a gap are not used.
+  assert.deepEqual(answers, { name: ['Aziz'], visa: ['No'], why: ['I build Node.js services.'] })
+  assert.equal(requests.length, 1)
+  assert.doesNotMatch(JSON.stringify(requests), /Aziz|Karimov|1234-5678|example\.com/i)
+  assert.doesNotMatch(JSON.stringify(requests), /First Name|I certify/)
+})
+
+test('answers: without the AI the known part is still filled in', async t => {
+  const { json, state } = await ready(t, [new Error('down')])
+  const quiet = console.error; console.error = () => {}
+  try {
+    const reply = await json<{ answers: object; error: string }>('POST', `/api/jobs/vacancies/${state.matches[0]!.id}/answers`, { fields: [{ id: 'a', label: 'Email', type: 'text', options: [], required: true }, { id: 'b', label: 'Why us?', type: 'long', options: [], required: true }] })
+    assert.deepEqual(reply.answers, { a: ['aziz.karimov@example.com'] })
+    assert.ok(reply.error)
+  } finally { console.error = quiet }
+})
+
+test('sent once: what was sent is kept, a repeated message changes nothing, the vacancy leaves the list', async t => {
+  const { call, json, state } = await ready(t)
+  const { id, company } = state.matches[0]!
+  const sent = { answers: [{ question: 'Why us?', answer: 'Because' }], typed: [{ question: 'Expected salary per year', answer: '80,000 EUR' }] }
+  const first = await call('POST', `/api/jobs/vacancies/${id}/sent`, sent)
+  assert.equal(first.status, 201)
+  const again = await call('POST', `/api/jobs/vacancies/${id}/sent`, { answers: [{ question: 'Why us?', answer: 'Something else' }] })
+  assert.equal(again.status, 200)
+  const now = await json<JobsState>('GET', '/api/jobs')
+  assert.ok(!now.matches.some(match => match.id === id))
+  assert.equal(now.applications.length, 1)
+  const [entry] = now.applications
+  assert.deepEqual([entry!.company, entry!.status, entry!.cvName, entry!.answers], [company, 'applied', 'Aziz CV.txt', sent.answers])
+  assert.ok(Date.now() - Date.parse(entry!.appliedAt) < 60_000)
+  // What the person typed themselves answers the same question of the next company.
+  const { answers } = await json<{ answers: object }>('POST', `/api/jobs/vacancies/${now.matches[0]!.id}/answers`, { fields: [{ id: 'pay', label: 'Expected salary per year *', type: 'text', options: [], required: true }] })
+  assert.deepEqual(answers, { pay: ['80,000 EUR'] })
+})
+
+test('tracking: status, note, an application from elsewhere, a skipped vacancy that was sent after all', async t => {
+  const { call, json, state } = await ready(t)
+  const own = await json<Application>('POST', '/api/jobs/applications', { company: 'Wanted Lab', title: 'Backend', url: 'https://www.wanted.co.kr/wd/1' })
+  const changed = await json<Application>('PUT', `/api/jobs/applications/${own.id}`, { status: 'interview', note: ' Friday 15:00 ' })
+  assert.deepEqual([changed.status, changed.note], ['interview', 'Friday 15:00'])
+  assert.equal((await call('POST', '/api/jobs/applications', { company: 'X', title: 'Y', url: 'javascript:alert(1)' })).status, 400)
+  assert.equal((await call('PUT', '/api/jobs/applications/999', { status: 'offer', note: '' })).status, 404)
+  const { id } = state.matches[0]!
+  assert.equal((await json<Application>('POST', `/api/jobs/vacancies/${id}/skip`, {})).status, 'skipped')
+  assert.ok(!(await json<JobsState>('GET', '/api/jobs')).matches.some(match => match.id === id))
+  assert.equal((await json<Application>('POST', `/api/jobs/vacancies/${id}/sent`, { answers: [] })).status, 'applied')
+  assert.equal((await json<Application>('POST', `/api/jobs/vacancies/${id}/skip`, {})).status, 'applied')
+})
+
+test('a hidden company never gets the CV, not even by its direct address', async t => {
+  const { call, json, db, state } = await ready(t)
+  const [google] = await db.query<{ id: number }>(`INSERT INTO vacancies (source, board, external_id, company, title, location, url, form_url, role, skills, countries, limits, remote, body)
+    VALUES ('greenhouse','x','1','Google','Backend Engineer','Seoul','https://a.test','https://a.test','backend','{Node.js,PostgreSQL,Docker}','{KR}','{}',false,'') RETURNING id`)
+  for (const what of ['sent', 'answers']) assert.equal((await call('POST', `/api/jobs/vacancies/${google!.id}/${what}`, { answers: [], fields: [] })).status, 403)
+  // Turning the filter off is the person's decision and works at once.
+  const mine = about(state.applicant!)
+  const open = await json<JobsState>('PUT', '/api/jobs/applicant', { ...mine, wishes: { ...mine.wishes, hideFaang: false, hidden: ['GitLab'] } })
+  assert.equal(open.applicant!.wishes.hideFaang, false)
+  assert.equal((await call('POST', `/api/jobs/vacancies/${google!.id}/sent`, { answers: [] })).status, 201)
+  assert.ok(!open.matches.some(match => match.company === 'GitLab'))
+})
+
+test('facts from the CV fill only empty fields', async t => {
+  const { json, call, state } = await ready(t, [text({ company: 'Example Mobility', title: 'Backend Developer', since: 'June 2024', school: 'Example University', degree: "Bachelor's Degree", discipline: '[private]' })])
+  await call('PUT', '/api/jobs/applicant', { ...about(state.applicant!), facts: { ...state.applicant!.facts, title: 'Tech Lead' } })
+  const { applicant } = await json<JobsState>('POST', '/api/jobs/cv/facts')
+  const { company, title, since, school, discipline } = applicant!.facts
+  assert.deepEqual({ company, title, since, school, discipline }, { company: 'Example Mobility', title: 'Tech Lead', since: '', school: 'Example University', discipline: '' })
+})
+
+test('accounts do not see each other, the timer of the host works without a login', async t => {
+  const { app, db } = await setup(t, [], { login: true, vacancies: fakeBoards({}) })
+  const accounts = new Accounts(db)
+  const cookies: string[] = []
+  for (const login of ['first', 'second']) {
+    const { password } = (await accounts.create(login))!
+    const response = await app.request('http://localhost/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ login, password }) })
+    cookies.push(response.headers.get('set-cookie')!.split(';')[0]!)
+  }
+  const call = (who: number | null, method: string, path: string, body?: unknown) => app.request(`http://localhost/api${path}`, { method, headers: { 'content-type': 'application/json', ...(who === null ? {} : { cookie: cookies[who]! }) }, ...(body ? { body: JSON.stringify(body) } : {}) })
+  assert.equal((await call(0, 'PUT', '/jobs/cv', cv)).status, 200)
+  const { id } = await (await call(0, 'POST', '/jobs/applications', { company: 'A', title: 'B' })).json() as Application
+  assert.equal((await call(1, 'GET', '/jobs/cv')).status, 404)
+  const other = await (await call(1, 'GET', '/jobs')).json() as JobsState
+  assert.deepEqual([other.applicant, other.applications.length], [null, 0])
+  assert.equal((await call(1, 'PUT', `/jobs/applications/${id}`, { status: 'offer', note: '' })).status, 404)
+  for (const [method, path] of [['GET', '/jobs'], ['GET', '/jobs/cv'], ['GET', '/jobs/next'], ['PUT', '/jobs/cv']] as const) assert.equal((await call(null, method, path, method === 'GET' ? undefined : cv)).status, 401, path)
+  assert.equal((await call(null, 'GET', '/cron/vacancies')).status, 202)
+})
+
+test('deleting the CV removes everything read from it and keeps the list of applications', async t => {
+  const { db, json, state } = await ready(t)
+  await json('POST', `/api/jobs/vacancies/${state.matches[0]!.id}/sent`, { answers: [] })
+  const left = await json<JobsState>('POST', '/api/jobs/cv/delete')
+  assert.deepEqual([left.applicant, left.matches.length, left.applications.length], [null, 0, 1])
+  assert.equal((await db.query('SELECT user_id FROM applicants')).length, 0)
+})
