@@ -26,9 +26,11 @@ async function readPdf(file: Uint8Array) {
   // Loaded on demand: it is large and needed once per CV.
   const { extractLinks, extractTextItems, getDocumentProxy } = await import('unpdf')
   const pdf = await getDocumentProxy(file)
-  const { items } = await extractTextItems(pdf)
+  // The limit holds before reading: a small file may contain thousands of pages.
+  const pageNumbers = { pages: Array.from({ length: Math.min(pdf.numPages, 15) }, (_, index) => index + 1) }
+  const { items } = await extractTextItems(pdf, pageNumbers)
   // Pieces of text with the same height on the page are one line, read from left to right.
-  const pages = items.slice(0, 30).map(page => {
+  const pages = items.map(page => {
     const lines: { y: number; parts: { x: number; end: number; text: string }[] }[] = []
     for (const item of page.slice(0, 4000)) {
       if (!item.str.trim()) continue
@@ -38,7 +40,7 @@ async function readPdf(file: Uint8Array) {
     }
     return lines.sort((a, b) => b.y - a.y).map(line => line.parts.sort((a, b) => a.x - b.x).reduce((text, part, index, all) => text + (index && part.x - all[index - 1]!.end > 1 ? (part.x - all[index - 1]!.end > 12 ? '   ' : ' ') : '') + part.text, '')).join('\n')
   })
-  const { links } = await extractLinks(pdf)
+  const { links } = await extractLinks(pdf, pageNumbers)
   return [...pages, ...new Set(links.flat())].join('\n')
 }
 export async function readCv(file: Uint8Array, kind: CvKind): Promise<string> {

@@ -4,13 +4,16 @@ const SITE = chrome.runtime.getManifest().host_permissions[0].replace('/*', '')
 const OPEN_AT_ONCE = 3
 
 const FORMS = /^(?:job-boards(?:\.eu)?\.(greenhouse)\.io|boards\.(greenhouse)\.io|jobs(?:\.eu)?\.(lever)\.co|jobs\.(ashbyhq)\.com)$/
+const decode = part => { try { return decodeURIComponent(part ?? '') } catch { return null } }
 /** Which vacancy of which company an address belongs to, or null. */
 function vacancyAt(address) {
   const url = new URL(address), system = FORMS.exec(url.hostname)?.slice(1).find(Boolean)
   if (!system) return null
-  const [, first, second, third] = url.pathname.split('/'), ask = name => url.searchParams.get(name)
-  const [company, id] = system !== 'greenhouse' ? [first, second] : ask('token') ? [ask('for'), ask('token')] : [first, third]
-  return { system, key: company && id ? decodeURIComponent(`${company}/${id}`).toLowerCase() : null }
+  const [, first, second, third] = url.pathname.split('/')
+  // The address after "?" counts only on the one page that uses it; elsewhere anybody could add it.
+  const embedded = system === 'greenhouse' && /^\/embed\/job_app\/?$/.test(url.pathname), one = name => { const all = url.searchParams.getAll(name); return all.length === 1 ? all[0] : null }
+  const [company, id] = embedded ? [one('for'), one('token')] : system !== 'greenhouse' ? [first, second].map(decode) : second === 'jobs' ? [first, third].map(decode) : []
+  return { system, key: company && id ? JSON.stringify([company.toLowerCase(), id.toLowerCase()]) : null }
 }
 /** The tab may have gone elsewhere: the CV and the answers are only for the form that was opened. */
 function isItsForm(own, address) {

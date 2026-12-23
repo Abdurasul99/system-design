@@ -92,6 +92,8 @@ test('a CV: contacts, years, roles', () => {
   assert.ok(profile.roles.includes('backend'))
   assert.deepEqual(profile.languages, ['English', 'Korean'])
   // Study does not count and two jobs at the same time count once.
+  assert.equal(monthsOfWork('Опыт работы\nА\n01.2024 - 12.2024\nКурсы\n01.2020 - 12.2022', NOW), 11)
+  assert.equal(monthsOfWork('경력사항\nA\n2024.01 - 2024.12\n프로젝트\n2020.01 - 2022.12', NOW), 11)
   assert.equal(monthsOfWork('EXPERIENCE\nA\nJan 2024 - Dec 2024\nB\nJun 2024 - Dec 2024\nEDUCATION\nX University\n2018 - 2022', NOW), 11)
   assert.deepEqual(missingFacts({ contacts: { ...contacts, phone: ' ' }, facts: EMPTY_FACTS }), ['phone', 'authorizedIn'])
 })
@@ -102,6 +104,13 @@ test('the AI never sees who the person is', () => {
   assert.match(clean, /Example Mobility[\s\S]+Node\.js/)
   // A name that was not recognised stands above the first heading, and lines in other languages count too.
   assert.doesNotMatch(withoutContacts('홍길동\nГон Гиль Дон\nBackend Developer\n경력\nA사\n주소: 서울시 강남구\nАдрес: Сеул, Каннам', EMPTY_CONTACTS), /홍길동|Гиль|강남|Каннам/)
+  // A name below the first lines, in a CV that is Korean or Russian from top to bottom.
+  const korean = withoutContacts('이력서\n\n\n\n\n\n성명: 홍길동\n경력사항\nA사, 백엔드 개발자\n홍길동은 Node.js를 사용', { ...EMPTY_CONTACTS, firstName: 'Gildong', lastName: 'Hong' })
+  assert.match(korean, /A사/)
+  assert.doesNotMatch(korean, /성명|이력서/)
+  const russian = withoutContacts('Гон Гиль Дон\nСеул\n\n\nОпыт работы\nКомпания А\nГон Гиль Дон писал на Node.js\nФИО: Гон Гиль Дон', { ...EMPTY_CONTACTS, firstName: 'Gildong', lastName: 'Hong' })
+  assert.match(russian, /Компания А/)
+  assert.doesNotMatch(russian, /Гиль/)
   assert.doesNotMatch(withoutContacts('John Smith\njust a text without headings', EMPTY_CONTACTS), /John/)
   assert.ok(!isNamed({ ...contacts, lastName: ' ' }))
 })
