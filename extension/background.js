@@ -37,6 +37,8 @@ const change = work => {
   last = next.catch(() => {})
   return next
 }
+/** The state after everything that was reported before: a form that was just opened, answers that were just written down. */
+const current = async () => { await last; return load() }
 
 /** Forms from the time before automatic sending are yours, too. */
 const isWaiting = (state, own) => Boolean(own.waiting || (state.auto && !own.auto))
@@ -146,15 +148,15 @@ const handlers = {
     return progressOf(state)
   }),
   async hello(_, sender) {
-    const state = await load(), own = state.tabs[sender.tab.id]
+    const state = await current(), own = state.tabs[sender.tab.id]
     return own && (isItsForm(own, sender.url) || isConfirmation(own, sender.url)) ? { ...own, auto: Boolean(own.auto && !own.tried), unattended: Boolean(own.auto), lang: state.lang, sent: state.sent, goal: state.goal } : null
   },
   async answers({ fields }, sender) {
-    const own = (await load()).tabs[sender.tab.id]
+    const own = (await current()).tabs[sender.tab.id]
     return own && isItsForm(own, sender.url) ? post(`vacancies/${own.vacancy.id}/answers`, { fields }) : null
   },
   async cv(_, sender) {
-    const own = (await load()).tabs[sender.tab.id]
+    const own = (await current()).tabs[sender.tab.id]
     if (!own || !isItsForm(own, sender.url)) return null
     const response = await api('GET', 'cv')
     const bytes = new Uint8Array(await response.arrayBuffer())
@@ -182,7 +184,7 @@ const handlers = {
     return {}
   }),
   /** The vacancy has no form any more. */
-  drop: async (_, sender) => ((await load()).tabs[sender.tab.id]?.auto ? leave(sender.tab.id) : null),
+  drop: async (_, sender) => ((await current()).tabs[sender.tab.id]?.auto ? leave(sender.tab.id) : null),
   /** "Submit" was pressed: what the form contained is kept until the company confirms it. */
   async submitting({ answers, typed, auto }, sender) {
     return change(async state => {
@@ -194,14 +196,14 @@ const handlers = {
     })
   },
   async sent(_, sender) {
-    const own = (await load()).tabs[sender.tab.id]
+    const own = (await current()).tabs[sender.tab.id]
     if (!own?.submitted) return null
     const { answers, typed, auto } = own.submitted
     await post(`vacancies/${own.vacancy.id}/sent`, { answers, typed, auto })
     return leave(sender.tab.id)
   },
   async skip(_, sender) {
-    const own = (await load()).tabs[sender.tab.id]
+    const own = (await current()).tabs[sender.tab.id]
     if (!own) return null
     await post(`vacancies/${own.vacancy.id}/skip`)
     return leave(sender.tab.id)
@@ -230,3 +232,10 @@ chrome.tabs.onRemoved.addListener(tabId => void change(async state => {
   delete state.tabs[tabId]
   await openMore(state).catch(() => {})
 }))
+// Right after the installation the open page of the site does not know about the extension yet.
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  const [page] = await chrome.tabs.query({ url: `${SITE}/*` })
+  if (!page) return
+  await chrome.tabs.reload(page.id)
+  if (reason === 'install') await chrome.tabs.update(page.id, { active: true })
+})

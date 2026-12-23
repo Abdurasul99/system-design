@@ -374,6 +374,6 @@ export const EMPTY_FACTS: Facts = { authorizedIn: null, visa: '', salary: '', st
 export const DEFAULT_WISHES: Wishes = { regions: ['korea', 'asia', 'europe', 'anywhere'], roles: [], minFit: 70, perDay: 50, perCompany: 3, hideFaang: true, hidden: [], exceptCountries: [], autoSend: false }
 /** What has to be known before the first form is opened. */
 /** The version of the browser extension that this page needs; the same number stands in extension/manifest.json. */
-export const EXTENSION = '1.2.0'
+export const EXTENSION = '1.2.1'
 export const isOlder = (version: string, than: string) => version.localeCompare(than, 'en', { numeric: true }) < 0
 export const missingFacts = ({ contacts, facts }: Pick<Applicant, 'contacts' | 'facts'>) => [...(['firstName', 'lastName', 'email', 'phone', 'city', 'country'] as const).filter(field => !contacts[field].trim()), ...(facts.authorizedIn === null ? ['authorizedIn' as const] : [])]

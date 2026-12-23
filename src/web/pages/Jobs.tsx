@@ -80,7 +80,9 @@ export function Jobs({ tab = '' }: { tab?: string | undefined }) {
       <Strip className="tabs job-tabs" label={t('Разделы|Sections|섹션')}>{TABS.map(([id, label]) => <a key={id} href={`#/jobs${id && `/${id}`}`} aria-current={id === active ? 'page' : undefined}>{t(label)}{id === 'applications' && <span className="muted"> {applications.filter(entry => entry.status !== 'skipped').length}</span>}</a>)}</Strip>
       {active === '' && <Vacancies state={state} applicant={applicant} run={run} />}
       {active === 'applications' && <Applications list={applications} run={run} />}
-      {active === 'profile' && <Details key={applicant.updatedAt} applicant={applicant} reading={reading} run={run} onFile={upload} onNamed={readFacts} />}
+      {active === 'profile' && <><CvFile applicant={applicant} run={run} onFile={upload} />
+        {/* Starts anew only when these details were saved: a change of the filter or of the switch above must not throw away what is being typed. */}
+        <Details key={JSON.stringify([applicant.contacts, applicant.profile, applicant.facts])} applicant={applicant} reading={reading} run={run} onNamed={readFacts} /></>}
     </>
   )
 }
@@ -187,38 +189,40 @@ function Apply({ applicant, matches, sent, run, reload }: { applicant: Applicant
   const { problem, start } = useStart(null, on)
   const helper = helperReady()
   const missing = missingFacts(applicant)
-  if (missing.length || !helper) return (
-    <div className="empty ready">
-      <ol className="ready-steps" aria-label={t('Что нужно для отправки|What sending needs|지원에 필요한 단계')}>
+  const left = Number(missing.length > 0) + Number(!helper)
+  const ask = (type: 'jobs:stop' | 'jobs:show') => postMessage({ type }, location.origin)
+  const busy = progress !== null && progress.working + progress.waiting > 0
+  // The block has the same place and the same name from the first visit on, so nobody has to look for it.
+  return (
+    <section className="empty ready" aria-labelledby="auto-title">
+      <div><h2 id="auto-title">{t('Автоматическая подача|Automatic applying|자동 지원')}</h2>
+        <p>{left ? t(`${left === 1 ? 'Остался 1 шаг' : `Осталось ${left} шага`}, потом здесь появится кнопка запуска.|${left === 1 ? 'One step' : `${left} steps`} to go, then the start button appears here.|${left}단계만 마치면 여기에 시작 버튼이 나타납니다.`) : on ? t('Расширение откроет анкеты, заполнит их и отправит.|The extension opens the forms, fills them in and sends them.|확장 프로그램이 지원서를 열어 작성하고 제출합니다.') : t('Расширение откроет и заполнит анкеты. Отправлять их будешь ты или оно само, выбери ниже.|The extension opens the forms and fills them in. Who sends them, you or the extension, you choose below.|확장 프로그램이 지원서를 열어 작성합니다. 직접 제출할지 자동으로 제출할지 아래에서 고르세요.')}</p></div>
+      {left > 0 && <ol className="ready-steps" aria-label={t('Что нужно для отправки|What sending needs|지원에 필요한 단계')}>
         <Step done>{t('Резюме загружено|CV uploaded|이력서 업로드')}</Step>
         <Step done={!missing.length} now={missing.length > 0}>{t('Ответы для анкет|Answers for the forms|지원서 정보')}</Step>
         <Step done={helper} now={!missing.length}>{t('Расширение для Chrome|Chrome extension|Chrome 확장 프로그램')}</Step>
-      </ol>
-      {!missing.length ? <Install outdated={helperVersion() !== undefined} /> : missing.join() === 'authorizedIn' ? <RightToWork applicant={applicant} run={run} />
-        : <div className="ready-next"><p>{t('Для анкет не хватает|The forms also need|지원서에 더 필요한 정보')}: {missing.map(field => t(FACT[field]!)).join(', ')}.</p><a className="button primary" href="#/jobs/profile">{t('Дополнить анкету|Complete my details|정보 입력하기')}</a></div>}
-    </div>
-  )
-  const ask = (type: 'jobs:stop' | 'jobs:show') => postMessage({ type }, location.origin)
-  const busy = progress !== null && progress.working + progress.waiting > 0
-  return (
-    <>
-    <div className="links">
-      <button className="primary large" disabled={!matches} onClick={start}><Icon name="send" />{sent >= applicant.wishes.perDay ? t('Ещё 10 заявок|10 more applications|10건 더 지원') : t('Начать отправку|Start applying|지원 시작')}</button>
-      <span className="muted">{on ? t('Анкеты откроются в соседних вкладках и уйдут сами. Не закрывай Chrome.|The forms open in other tabs and are sent by themselves. Keep Chrome open.|지원서가 다른 탭에서 열리고 자동으로 제출됩니다. Chrome을 닫지 마세요.') : t('Анкеты откроются уже заполненными. Submit нажимаешь ты.|The forms open already filled in. You press Submit.|작성된 지원서가 열리면 Submit을 직접 누르세요.')}</span>
-      <Notice code={problem} />
-    </div>
-    <label className="check auto-send"><input type="checkbox" checked={on} onChange={event => {
-      const next = event.target.checked
-      setOn(next)
-      // Turning it off counts at once, also for a form that is about to be sent.
-      if (!next) ask('jobs:stop')
-      void run(() => save({ wishes: { autoSend: next } })).then(done => { if (!done) setOn(autoSend) })
-    }} />
-      <span><b>{t('Отправлять без меня|Send without me|나 대신 제출하기')}</b> {t('Расширение само нажмёт Submit, когда анкета заполнена полностью. Тексты ИИ уйдут без твоей проверки, потом их видно в «Мои заявки». Капчу, согласие с условиями и вопросы, на которые нет ответа в «Моя анкета», оно оставит тебе.|The extension presses Submit itself when a form is complete. The texts of the AI go out without your check; you see them later in “My applications”. It leaves you captchas, terms to agree to and questions that “My details” does not answer.|지원서가 모두 작성되면 확장 프로그램이 Submit을 누릅니다. AI가 쓴 글은 확인 없이 제출되며 “내 지원”에서 볼 수 있습니다. 캡차, 약관 동의, “내 정보”에 답이 없는 질문은 직접 처리합니다.')}</span></label>
-    <div role="status">{busy && <div className="sending"><p>{progress.working > 0 && <span>{t(`В работе анкет: ${progress.working}.|Forms in progress: ${progress.working}.|작성 중: ${progress.working}건.`)} </span>}{progress.waiting > 0 && <b>{t(`Ждут твоего ответа: ${progress.waiting}.|Waiting for your answer: ${progress.waiting}.|내 답변 대기: ${progress.waiting}건.`)}</b>}</p>
+        <Step>{t('Запуск|Start|시작')}</Step>
+      </ol>}
+      {missing.join() === 'authorizedIn' ? <RightToWork applicant={applicant} run={run} />
+        : missing.length ? <div className="ready-next"><p>{t('Для анкет не хватает|The forms also need|지원서에 더 필요한 정보')}: {missing.map(field => t(FACT[field]!)).join(', ')}.</p><a className="button primary" href="#/jobs/profile">{t('Дополнить анкету|Complete my details|정보 입력하기')}</a></div>
+        : !helper && <Install outdated={helperVersion() !== undefined} />}
+      <label className="check auto-send"><input type="checkbox" checked={on} onChange={event => {
+        const next = event.target.checked
+        setOn(next)
+        // Turning it off counts at once, also for a form that is about to be sent.
+        if (!next) ask('jobs:stop')
+        void run(() => save({ wishes: { autoSend: next } })).then(done => { if (!done) setOn(autoSend) })
+      }} />
+        <span><b>{t('Отправлять без меня|Send without me|나 대신 제출하기')}</b> {t('Расширение само нажмёт Submit, когда анкета заполнена полностью. Тексты ИИ уйдут без твоей проверки, потом их видно в «Мои заявки». Капчу, согласие с условиями и вопросы, на которые нет ответа в «Моя анкета», оно оставит тебе.|The extension presses Submit itself when a form is complete. The texts of the AI go out without your check; you see them later in “My applications”. It leaves you captchas, terms to agree to and questions that “My details” does not answer.|지원서가 모두 작성되면 확장 프로그램이 Submit을 누릅니다. AI가 쓴 글은 확인 없이 제출되며 “내 지원”에서 볼 수 있습니다. 캡차, 약관 동의, “내 정보”에 답이 없는 질문은 직접 처리합니다.')}</span></label>
+      {!left && <div className="links">
+        <button className="primary large" disabled={!matches} onClick={start}><Icon name="send" />{sent >= applicant.wishes.perDay ? t('Ещё 10 заявок|10 more applications|10건 더 지원') : on ? t('Запустить автоподачу|Start automatic applying|자동 지원 시작') : t('Начать отправку|Start applying|지원 시작')}</button>
+        <span className="muted">{on ? t('Анкеты откроются в соседних вкладках и уйдут сами. Не закрывай Chrome.|The forms open in other tabs and are sent by themselves. Keep Chrome open.|지원서가 다른 탭에서 열리고 자동으로 제출됩니다. Chrome을 닫지 마세요.') : t('Анкеты откроются уже заполненными. Submit нажимаешь ты.|The forms open already filled in. You press Submit.|작성된 지원서가 열리면 Submit을 직접 누르세요.')}</span>
+        <Notice code={problem} />
+      </div>}
+      <div role="status">{busy && <div className="sending"><p>{progress.working > 0 && <span>{t(`В работе анкет: ${progress.working}.|Forms in progress: ${progress.working}.|작성 중: ${progress.working}건.`)} </span>}{progress.waiting > 0 && <b>{t(`Ждут твоего ответа: ${progress.waiting}.|Waiting for your answer: ${progress.waiting}.|내 답변 대기: ${progress.waiting}건.`)}</b>}</p>
       <button className="secondary" onClick={() => ask('jobs:show')}>{progress.waiting > 0 ? t('Ответить|Answer|답변하기') : t('Показать|Show|보기')}</button>
       {progress.running && progress.auto && <button className="link" onClick={() => ask('jobs:stop')}>{t('Остановить|Stop|중지')}</button>}</div>}</div>
-    </>
+    </section>
   )
 }
 function Step({ done = false, now = false, children }: { done?: boolean; now?: boolean; children: ReactNode }) {
@@ -243,19 +247,17 @@ function RightToWork({ applicant, run }: { applicant: Applicant; run: Run }) {
 }
 function Install({ outdated }: { outdated: boolean }) {
   const { t } = useT()
-  const [open, setOpen] = useState(false)
   if (WORKS_ON_A_PHONE) return <p>{t('Анкеты заполняет расширение для Chrome, оно работает на компьютере. Открой там applydesk.uz, а здесь пока отбери вакансии.|The forms are filled in by a Chrome extension that works on a computer. Open applydesk.uz there; here you can already sort the vacancies.|지원서 작성은 컴퓨터용 Chrome 확장 프로그램이 합니다. 컴퓨터에서 applydesk.uz를 여세요. 여기서는 공고를 골라 둘 수 있습니다.')}</p>
   return (
     <div className="install">
-      <div><p>{outdated ? <><b>{t('Вышла новая версия расширения.|There is a new version of the extension.|확장 프로그램의 새 버전이 있습니다.')}</b> {t('Скачай её, распакуй поверх старой папки и нажми круглую стрелку на карточке расширения в chrome://extensions.|Download it, unpack it over the old folder and press the round arrow on its card in chrome://extensions.|다운로드해 기존 폴더에 덮어쓰고 chrome://extensions의 확장 프로그램 카드에서 새로고침 화살표를 누르세요.')}</> : <><b>{t('Осталось поставить расширение.|One thing left: the extension.|확장 프로그램만 설치하면 됩니다.')}</b> {t('Это 2 минуты. Оно заполняет анкеты на сайтах компаний. Нужен Chrome на компьютере.|It takes 2 minutes. It fills in the forms on the companies’ sites. You need Chrome on a computer.|2분이면 됩니다. 회사 사이트의 지원서를 대신 작성합니다. 컴퓨터용 Chrome이 필요합니다.')}</>}</p>
-        <button className="primary" aria-expanded={open} onClick={() => setOpen(!open)}>{outdated ? t('Как обновить|How to update|업데이트 방법') : t('Как поставить|How to install|설치 방법')}</button></div>
-      {open && <ol>
+      <div><p>{outdated ? <><b>{t('Вышла новая версия расширения.|There is a new version of the extension.|확장 프로그램의 새 버전이 있습니다.')}</b> {t('Скачай её, распакуй поверх старой папки и нажми круглую стрелку на карточке расширения в chrome://extensions.|Download it, unpack it over the old folder and press the round arrow on its card in chrome://extensions.|다운로드해 기존 폴더에 덮어쓰고 chrome://extensions의 확장 프로그램 카드에서 새로고침 화살표를 누르세요.')}</> : <><b>{t('Осталось поставить расширение.|One thing left: the extension.|확장 프로그램만 설치하면 됩니다.')}</b> {t('Это 2 минуты. Оно заполняет анкеты на сайтах компаний. Нужен Chrome на компьютере.|It takes 2 minutes. It fills in the forms on the companies’ sites. You need Chrome on a computer.|2분이면 됩니다. 회사 사이트의 지원서를 대신 작성합니다. 컴퓨터용 Chrome이 필요합니다.')}</>}</p></div>
+      <ol>
         <li><a className="button primary" href="extension.zip" download>{t('Скачать расширение|Download the extension|확장 프로그램 받기')}</a> {t('и распаковать архив.|and unpack the archive.|후 압축을 푸세요.')}</li>
         <li>{t('Открыть в Chrome адрес|Open this address in Chrome:|Chrome에서 다음 주소를 여세요:')} <code>chrome://extensions</code></li>
         <li>{t('Включить справа вверху «Режим разработчика».|Turn on “Developer mode” in the top right corner.|오른쪽 위 “개발자 모드”를 켜세요.')}</li>
         <li>{t('Нажать «Загрузить распакованное расширение» и выбрать папку из архива.|Press “Load unpacked” and choose the unpacked folder.|“압축해제된 확장 프로그램 로드”를 눌러 압축을 푼 폴더를 선택하세요.')}</li>
-        <li><button className="link" onClick={() => location.reload()}>{t('Обновить эту страницу|Reload this page|이 페이지 새로고침')}</button></li>
-      </ol>}
+        <li>{t('Эта страница обновится сама. Если нет:|This page reloads by itself. If it does not:|이 페이지는 저절로 새로고침됩니다. 그렇지 않으면')} <button className="link" onClick={() => location.reload()}>{t('обновить|reload it|새로고침')}</button></li>
+      </ol>
     </div>
   )
 }
@@ -480,14 +482,29 @@ function Several({ label, add, values, all, nameOf = value => value, onChange }:
     </fieldset>
   )
 }
-function Details({ applicant, reading, run, onFile, onNamed }: { applicant: Applicant; reading: boolean; run: Run; onFile: (file: File) => Promise<boolean>; onNamed: () => void }) {
+function CvFile({ applicant, run, onFile }: { applicant: Applicant; run: Run; onFile: (file: File) => Promise<boolean> }) {
   const { t, lang } = useT()
-  const [draft, setDraft] = useState(applicant)
   const [asking, setAsking] = useState(false)
+  return (
+    <div className="panel cv-file">
+      <div><strong>{applicant.cvName}</strong><span className="muted">{t('Компаниям уходит этот файл без изменений.|Companies get exactly this file.|회사에는 이 파일이 그대로 전달됩니다.')} {formatDate(applicant.updatedAt, lang)}</span></div>
+      <Drop onFile={onFile}><strong>{t('Заменить резюме|Replace the CV|이력서 교체')}</strong></Drop>
+      <div className="links">
+        <a className="button secondary" href="api/jobs/cv" download={applicant.cvName}>{t('Скачать|Download|다운로드')}</a>
+        {asking ? <><button className="secondary wrong" onClick={() => run(() => api<JobsState>('POST', '/jobs/cv/delete'))}>{t('Да, удалить резюме и анкету|Yes, delete the CV and details|네, 이력서와 정보를 삭제')}</button><button className="link" onClick={() => setAsking(false)}>{t('Отмена|Cancel|취소')}</button></>
+          : <button className="link" onClick={() => setAsking(true)}>{t('Удалить|Delete|삭제')}</button>}
+      </div>
+    </div>
+  )
+}
+function Details({ applicant, reading, run, onNamed }: { applicant: Applicant; reading: boolean; run: Run; onNamed: () => void }) {
+  const { t } = useT()
+  const [draft, setDraft] = useState(applicant)
   const [invalid, setInvalid] = useState(false)
   const { contacts, profile, facts } = draft
   const missing = missingFacts(draft) as string[]
-  const changed = JSON.stringify(draft) !== JSON.stringify(applicant)
+  const parts = ({ contacts, profile, facts }: Applicant) => JSON.stringify([contacts, profile, facts])
+  const changed = parts(draft) !== parts(applicant)
   const contact = (field: keyof typeof contacts, label: string, type = 'text', autoComplete = 'off') => (
     <label>{t(label)}<input type={type} autoComplete={autoComplete} maxLength={type === 'url' ? 500 : 200} aria-invalid={missing.includes(field) || undefined} value={contacts[field]} {...(type === 'url' ? { placeholder: 'https://' } : {})} onChange={event => setDraft({ ...draft, contacts: { ...contacts, [field]: event.target.value } })} /></label>
   )
@@ -496,15 +513,6 @@ function Details({ applicant, reading, run, onFile, onNamed }: { applicant: Appl
   )
   return (
     <>
-      <div className="panel cv-file">
-        <div><strong>{applicant.cvName}</strong><span className="muted">{t('Компаниям уходит этот файл без изменений.|Companies get exactly this file.|회사에는 이 파일이 그대로 전달됩니다.')} {formatDate(applicant.updatedAt, lang)}</span></div>
-        <Drop onFile={onFile}><strong>{t('Заменить резюме|Replace the CV|이력서 교체')}</strong></Drop>
-        <div className="links">
-          <a className="button secondary" href="api/jobs/cv" download={applicant.cvName}>{t('Скачать|Download|다운로드')}</a>
-          {asking ? <><button className="secondary wrong" onClick={() => run(() => api<JobsState>('POST', '/jobs/cv/delete'))}>{t('Да, удалить резюме и анкету|Yes, delete the CV and details|네, 이력서와 정보를 삭제')}</button><button className="link" onClick={() => setAsking(false)}>{t('Отмена|Cancel|취소')}</button></>
-            : <button className="link" onClick={() => setAsking(true)}>{t('Удалить|Delete|삭제')}</button>}
-        </div>
-      </div>
       {reading && <p className="success" role="status">{t('Читаю из резюме работу и учёбу, это несколько секунд…|Reading your work and education from the CV, a few seconds…|이력서에서 경력과 학력을 읽는 중입니다…')}</p>}
       <form className="details" noValidate inert={reading} onSubmit={event => {
         event.preventDefault()

@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test'
 import { JobStore } from '../../src/server/jobs/store.ts'
 import { CV, fakeBoards, THREE_BOARDS } from '../jobs.ts'
 import { openPage, settled, startSite, type Site } from './site.ts'
+import { EXTENSION } from '../../src/shared/jobs.ts'
 
 let site: Site
 before(async () => {
@@ -29,7 +30,12 @@ test('one step: after the upload the suitable vacancies are on the screen', asyn
   assert.deepEqual((await page.locator('.job-place b').allInnerTexts()).sort(), ['GitLab', 'Legora', 'Octopus Energy'])
   for (const score of await page.locator('.job-score').allInnerTexts()) assert.ok(parseInt(score) >= 70, score)
   // What the CV does not say is asked for, everything else is already there.
-  assert.deepEqual(await page.locator('.ready-steps li').evaluateAll(steps => steps.map(step => step.className)), ['done', 'now', ''])
+  assert.deepEqual(await page.locator('.ready-steps li').evaluateAll(steps => steps.map(step => step.className)), ['done', 'now', '', ''])
+  // Automatic applying can be found before everything is ready: its name, what is left to do and the switch.
+  const auto = page.getByRole('region', { name: 'Автоматическая подача' })
+  assert.match(await auto.innerText(), /Осталось 2 шага, потом здесь появится кнопка запуска/)
+  assert.ok((await auto.boundingBox())!.y < 500)
+  assert.equal(await auto.getByLabel(/Отправлять без меня/).isChecked(), false)
   assert.match(await page.locator('.ready-ask').innerText(), /В каких странах ты можешь работать без визы/)
   await page.locator('.job-tabs a', { hasText: 'Моя анкета' }).click()
   await settled(page)
@@ -41,9 +47,17 @@ test('one step: after the upload the suitable vacancies are on the screen', asyn
   await page.getByLabel('Выбрать страну').selectOption('KR')
   await page.locator('.ready-ask .primary').click()
   await page.locator('.install').waitFor()
-  assert.deepEqual(await page.locator('.ready-steps li').evaluateAll(steps => steps.map(step => step.className)), ['done', 'done', 'now'])
+  assert.deepEqual(await page.locator('.ready-steps li').evaluateAll(steps => steps.map(step => step.className)), ['done', 'done', 'now', ''])
+  // The switch can be turned on before the extension is there, and it stays on.
+  assert.match(await auto.innerText(), /Остался 1 шаг[\s\S]+Скачать расширение/)
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/jobs/applicant')), auto.getByLabel(/Отправлять без меня/).check()])
   await page.reload()
   await page.locator('.install').waitFor()
+  assert.equal(await auto.getByLabel(/Отправлять без меня/).isChecked(), true)
+  // As soon as the extension answers, the button stands in the same place.
+  await page.evaluate(version => { document.documentElement.dataset.helper = version; location.hash = '#/jobs/applications' }, EXTENSION)
+  await page.locator('.add-by-hand').waitFor()
+  await auto.getByRole('button', { name: 'Запустить автоподачу' }).waitFor()
   assert.deepEqual(complaints, [])
   await context.close()
 })
@@ -183,6 +197,18 @@ test('tracking: a sent application, its status and note stay after a reload', as
   await page.locator('.rows.jobs li', { hasText: 'Wanted Lab' }).waitFor()
   assert.equal(await page.locator('.day-goal b').innerText(), '2')
   assert.deepEqual(complaints, [])
+  await context.close()
+})
+
+test('the switch above does not throw away what is being typed in the details', async () => {
+  const { page, context } = await open('typing')
+  await page.locator('.job-tabs a', { hasText: 'Моя анкета' }).click()
+  await page.getByLabel('Последняя компания').fill('Not saved yet')
+  await page.locator('.cv-file').getByRole('button', { name: 'Удалить' }).click()
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/jobs/applicant')), page.getByLabel(/Отправлять без меня/).check()])
+  await settled(page)
+  assert.equal(await page.getByLabel('Последняя компания').inputValue(), 'Not saved yet')
+  assert.ok(await page.getByRole('button', { name: /Да, удалить/ }).isVisible())
   await context.close()
 })
 

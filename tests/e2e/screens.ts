@@ -74,7 +74,7 @@ async function start() {
         await page.locator('.auto-send input').waitFor()
         await page.evaluate(() => postMessage({ type: 'jobs:progress', progress: { running: true, auto: true, sent: 3, goal: 50, working: 3, waiting: 2 } }, location.origin))
         await page.locator('.sending').waitFor()
-      }], ['how to install', 'jobs', page => page.locator('.install .primary').click()], ['applications', 'jobs/applications'],
+      }], ['applications', 'jobs/applications'],
       ['what was sent', 'jobs/applications', async page => { for (const summary of await page.locator('.sent-details summary').all()) await summary.click() }], ['add by hand', 'jobs/applications', page => page.locator('.add-by-hand').click()], ['details', 'jobs/profile'],
     ],
     learning: [

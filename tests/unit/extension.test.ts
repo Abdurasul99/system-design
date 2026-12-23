@@ -6,7 +6,7 @@ import { EXTENSION, isOlder } from '../../src/shared/jobs.ts'
 
 // The background script runs with an empty browser: only its rules about addresses are used here.
 const nothing = { addListener() {} }
-const context = vm.createContext({ URL, chrome: { runtime: { getManifest: () => ({ host_permissions: ['https://site.test/*'] }), onMessage: nothing }, tabs: { onRemoved: nothing } } })
+const context = vm.createContext({ URL, chrome: { runtime: { getManifest: () => ({ host_permissions: ['https://site.test/*'] }), onMessage: nothing, onInstalled: nothing }, tabs: { onRemoved: nothing } } })
 vm.runInContext(`${readFileSync('extension/background.js', 'utf8')}\nglobalThis.isItsForm = isItsForm; globalThis.isConfirmation = isConfirmation`, context)
 const { isItsForm, isConfirmation } = context as unknown as Record<'isItsForm' | 'isConfirmation', (own: object, address: string) => boolean>
 const own = (formUrl: string, submitted = false) => ({ vacancy: { formUrl }, ...(submitted ? { submitted: {} } : {}) })
@@ -38,20 +38,22 @@ const area = (store: object) => ({ get: async () => structuredClone(store), set:
 /** The background script with a small browser and a small site around it. The site always has more vacancies. */
 function browser() {
   const tabs = new Map<number, { url: string; active: boolean }>(), listeners: ((id: number) => void)[] = [], saved: { state?: object } = {}, kept = {}
-  const site = { autoSend: true, sent: 0, next: 0, clock: 0 }
+  const site = { autoSend: true, sent: 0, next: 0, clock: 0, answer: Promise.resolve() as Promise<unknown> }, installed: ((about: { reason: string }) => Promise<void>)[] = [], done: string[] = [], posted: [string, unknown][] = []
   const chrome = {
-    runtime: { getManifest: () => ({ host_permissions: ['https://site.test/*'] }), onMessage: nothing },
+    runtime: { getManifest: () => ({ host_permissions: ['https://site.test/*'] }), onMessage: nothing, onInstalled: { addListener: (listener: typeof installed[number]) => installed.push(listener) } },
     storage: { session: area(saved), local: area(kept) },
     tabs: {
       onRemoved: { addListener: (listener: (id: number) => void) => listeners.push(listener) }, sendMessage: async () => {},
       create: async ({ url, active }: { url: string; active: boolean }) => { const id = 100 + tabs.size + site.next; tabs.set(id, { url, active }); return { id } },
-      get: async (id: number) => { if (!tabs.has(id)) throw new Error('no tab'); return tabs.get(id) }, update: async () => {},
+      get: async (id: number) => { if (!tabs.has(id)) throw new Error('no tab'); return tabs.get(id) }, update: async (id: number, change: object) => void done.push(`update ${id} ${JSON.stringify(change)}`),
+      query: async ({ url }: { url: string }) => [...tabs].filter(([, tab]) => tab.url.startsWith(url.replace('*', ''))).map(([id]) => ({ id })), reload: async (id: number) => void done.push(`reload ${id}`),
       remove: async (id: number) => { tabs.delete(id); for (const listener of listeners) listener(id) },
     },
   }
-  const fetch = async (address: string) => {
+  const fetch = async (address: string, more?: { body?: string }) => {
     const url = new URL(address), json = (value: unknown) => ({ ok: true, json: async () => value })
-    if (!url.pathname.endsWith('/next')) return json({})
+    if (!url.pathname.endsWith('/next')) { posted.push([url.pathname, more?.body ? JSON.parse(more.body) : null]); return json({}) }
+    await site.answer
     return json({ autoSend: site.autoSend, sent: site.sent, perDay: 50, vacancies: Array.from({ length: Number(url.searchParams.get('count')) }, () => { const id = ++site.next; return { id, company: 'Octo', title: 'Engineer', formUrl: `https://jobs.lever.co/octo/v-${id}/apply` } }) })
   }
   class Clock extends Date { static override now() { return site.clock } }
@@ -60,7 +62,7 @@ function browser() {
   const { handlers } = world as unknown as { handlers: Record<string, (message: object, sender: object) => Promise<Record<string, unknown>>> }
   const plain = <Value>(value: Value): Value => value && JSON.parse(JSON.stringify(value))
   return {
-    site, tabs,
+    site, tabs, done, posted, install: (reason: string) => installed[0]!({ reason }),
     fromSite: async (type: string, message = {}) => plain(await handlers[type]!(message, { url: 'https://site.test/', tab: { id: 1 } })),
     fromForm: async (id: number, type: string, message = {}) => plain(await handlers[type]!(message, { url: tabs.get(id)!.url, tab: { id } })),
   }
@@ -141,4 +143,38 @@ test('the switch on the page counts, even when the setting on the site says some
   await fromSite('start', { ...start, auto: false })
   assert.equal((await fromSite('status')).auto, false)
   for (const id of [...tabs.keys()]) assert.deepEqual(await fromForm(id, 'maySend'), { ok: false })
+})
+
+test('after the installation the open page of the site notices the extension without a click', async () => {
+  const { tabs, done, install } = browser()
+  await install('install')
+  assert.deepEqual(done, [], 'no page of the site is open')
+  tabs.set(7, { url: 'https://site.test/#/jobs', active: false }).set(8, { url: 'https://other.test/', active: true })
+  await install('install')
+  assert.deepEqual(done, ['reload 7', 'update 7 {"active":true}'])
+  done.length = 0
+  await install('update')
+  assert.deepEqual(done, ['reload 7'])
+})
+
+test('a slow answer of the site mixes nothing up: the last answers are kept, a new form is recognised', async () => {
+  const { site, tabs, posted, fromSite, fromForm } = browser()
+  await fromSite('start', { ...start, auto: true })
+  const [first, second] = [...tabs.keys()] as [number, number]
+  const answers = (answer: string) => ({ answers: [{ question: 'Salary', answer }], typed: [], auto: false })
+  await fromForm(first, 'submitting', answers('refused by the company'))
+  // Another form asks for the next vacancy, and the site takes its time.
+  let release = () => {}
+  site.answer = new Promise<void>(resolve => { release = resolve })
+  const waiting = fromForm(second, 'waiting'), noted = fromForm(first, 'submitting', answers('80,000 EUR')), sent = fromForm(first, 'sent')
+  setTimeout(release, 30)
+  await Promise.all([waiting, noted, sent])
+  assert.deepEqual(posted.filter(([path]) => path.endsWith('/sent')).map(([, body]) => (body as { answers: unknown }).answers), [[{ question: 'Salary', answer: '80,000 EUR' }]])
+
+  // The page of a new tab may be faster than the note about it.
+  site.answer = new Promise<void>(resolve => setTimeout(resolve, 30))
+  const known = new Set(tabs.keys()), more = fromForm([...tabs.keys()].at(-1)!, 'waiting')
+  while ([...tabs.keys()].every(id => known.has(id))) await new Promise(resolve => setTimeout(resolve, 1))
+  assert.ok(await fromForm([...tabs.keys()].find(id => !known.has(id))!, 'hello'))
+  await more
 })
