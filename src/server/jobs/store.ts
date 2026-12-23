@@ -5,7 +5,7 @@ import { BOARDS } from './boards.ts'
 import { describeFound, readBoard, readTexts, type Fetch } from './sources.ts'
 
 interface VacancyRow { id: number; company: string; title: string; location: string; url: string; role: Vacancy['role']; years: number | null; skills: string[]; countries: string[]; limits: string[]; remote: boolean; posted_at: string | null }
-interface ApplicantRow extends Pick<Applicant, 'contacts' | 'profile' | 'facts' | 'wishes'> { learned: Record<string, string>; cv_name: string; cv_text: string; updated_at: string }
+interface ApplicantRow extends Pick<Applicant, 'contacts' | 'profile' | 'facts' | 'wishes'> { learned: Record<string, string>; facts_read: Record<string, string>; cv_name: string; cv_text: string; updated_at: string }
 interface ApplicationRow { id: number; auto: boolean; vacancy_id: number | null; company: string; title: string; location: string; url: string; status: ApplicationStatus; fit: number | null; cv_name: string; answers: Application['answers']; note: string; applied_at: string; status_at: string }
 export interface OpenVacancy extends Vacancy { formUrl: string; body: string; board: string }
 
@@ -94,9 +94,9 @@ export class JobStore {
   }
 
   // ---- The person ----
-  async applicant(userId: number): Promise<(Applicant & { learned: Record<string, string>; cvText: string }) | null> {
-    const [row] = await this.db.query<ApplicantRow>('SELECT contacts, profile, facts, wishes, learned, cv_name, cv_text, updated_at FROM applicants WHERE user_id = $1', [userId])
-    return row ? { contacts: row.contacts, profile: row.profile, facts: { ...EMPTY_FACTS, ...row.facts }, wishes: { ...DEFAULT_WISHES, ...row.wishes }, learned: row.learned, cvName: row.cv_name, cvText: row.cv_text, updatedAt: row.updated_at } : null
+  async applicant(userId: number): Promise<(Applicant & { learned: Record<string, string>; cvText: string; factsRead: Record<string, string> }) | null> {
+    const [row] = await this.db.query<ApplicantRow>('SELECT contacts, profile, facts, facts_read, wishes, learned, cv_name, cv_text, updated_at FROM applicants WHERE user_id = $1', [userId])
+    return row ? { contacts: row.contacts, profile: row.profile, facts: { ...EMPTY_FACTS, ...row.facts }, wishes: { ...DEFAULT_WISHES, ...row.wishes }, learned: row.learned, factsRead: row.facts_read, cvName: row.cv_name, cvText: row.cv_text, updatedAt: row.updated_at } : null
   }
   async cvFile(userId: number) {
     const [row] = await this.db.query<{ cv_name: string; cv_file: string }>('SELECT cv_name, cv_file FROM applicants WHERE user_id = $1', [userId])
@@ -113,6 +113,10 @@ export class JobStore {
     const part = (value: unknown) => (value === undefined ? null : JSON.stringify(value))
     return (await this.db.query("UPDATE applicants SET contacts = coalesce($2::jsonb, contacts), profile = coalesce($3::jsonb, profile), facts = coalesce($4::jsonb, facts), wishes = wishes || coalesce($5::jsonb, '{}'), updated_at = now() WHERE user_id = $1 RETURNING user_id",
       [userId, part(about.contacts), part(about.profile), part(about.facts), part(about.wishes)])).length > 0
+  }
+  /** `facts`: what changes in the details; `read`: everything the CV says, to recognise it later. */
+  async saveRead(userId: number, facts: Record<string, string>, read: Record<string, string>) {
+    await this.db.query('UPDATE applicants SET facts = facts || $2::jsonb, facts_read = facts_read || $3::jsonb WHERE user_id = $1', [userId, JSON.stringify(facts), JSON.stringify(read)])
   }
   async learn(userId: number, answers: Record<string, string>) {
     if (Object.keys(answers).length) await this.db.query('UPDATE applicants SET learned = learned || $2::jsonb WHERE user_id = $1', [userId, JSON.stringify(answers)])
@@ -151,7 +155,7 @@ export class JobStore {
     const refreshing = state !== null && Date.now() - Date.parse(state.startedAt) < 6 * 60_000 && Date.parse(state.updatedAt ?? '1970-01-01') < Date.parse(state.startedAt)
     const base = { applications, updatedAt: state?.updatedAt ?? null, refreshing }
     if (!person) return { applicant: null, matches: [], counts: { all: 0, fit: 0, below: 0, blocked: 0, faang: 0 }, ...base }
-    const { learned: _learned, cvText: _text, ...applicant } = person
+    const { learned: _learned, cvText: _text, factsRead: _read, ...applicant } = person
     const { list, all } = await this.vacancies(base.updatedAt, relatedRoles(rolesOf(applicant))), { matches, counts } = matchAll(applicant, list, applications)
     return { applicant, matches, counts: { ...counts, all }, ...base }
   }

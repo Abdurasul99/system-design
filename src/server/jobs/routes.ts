@@ -43,12 +43,13 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
     if (text.length < 100) return c.json({ error: 'cv_unreadable' }, 422)
     const old = await jobs.applicant(c.var.account.id)
     const found = contactsIn(text)
-    // What the person has corrected by hand stays when a newer CV is uploaded.
-    const contacts = old ? Object.fromEntries(Object.entries(old.contacts).map(([field, value]) => [field, value || found[field as keyof typeof found]])) as typeof found : found
+    // The newest CV counts. Only what the person has corrected by hand stays.
+    const before = old && contactsIn(old.cvText)
+    const contacts = old && before ? Object.fromEntries((Object.keys(found) as (keyof typeof found)[]).map(field => [field, old.contacts[field] === before[field] ? found[field] || old.contacts[field] : old.contacts[field] || found[field]])) as unknown as typeof found : found
     await jobs.saveCv(c.var.account.id, { name: body.name, base64: body.data, text }, { contacts, profile: profileIn(text), facts: old?.facts ?? EMPTY_FACTS, wishes: old?.wishes ?? DEFAULT_WISHES })
     return c.json(await jobs.overview(c.var.account.id))
   })
-  /** Work and education for the forms. Only empty fields are filled in. */
+  /** Work and education for the forms. What the person has written there stays; what an older CV said does not. */
   app.post('/api/jobs/cv/facts', async c => {
     const person = await jobs.applicant(c.var.account.id)
     if (!person) return c.json({ error: 'no_cv' }, 409)
@@ -56,8 +57,9 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
     try {
       const found = await factsIn(ai.for(c.var.account), person, c.req.raw.signal)
       // The AI takes some seconds; what the person has changed meanwhile counts.
-      const { facts } = await jobs.applicant(c.var.account.id) ?? person
-      await jobs.saveAbout(c.var.account.id, { facts: { ...facts, ...Object.fromEntries(Object.entries(found).filter(([field]) => !facts[field as keyof typeof found])) } })
+      const { facts, factsRead } = await jobs.applicant(c.var.account.id) ?? person
+      const read = Object.fromEntries(Object.entries(found).filter(([, value]) => value))
+      await jobs.saveRead(c.var.account.id, Object.fromEntries(Object.entries(read).filter(([field]) => { const own = facts[field as keyof typeof found]; return !own || own === factsRead[field] })), read)
     } catch (error) { const { body, status } = aiFailure(error); return c.json(body, status) }
     return c.json(await jobs.overview(c.var.account.id))
   })
@@ -98,10 +100,11 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
     return isHidden(person.wishes, vacancy.company) ? { error: 'hidden_company', status: 403 } as const : { person, vacancy }
   }
   app.post('/api/jobs/vacancies/:id/answers', async c => {
-    const { fields } = z.object({ fields: z.array(z.object({ id: z.string().min(1).max(300), label: z.string().max(2000), type: z.enum(FIELD_TYPES), options: z.array(z.string().max(500)).max(400), required: z.boolean() })).max(150) }).parse(await c.req.json())
+    // Older versions of the extension do not say whether somebody looks at the form.
+    const { fields, alone } = z.object({ fields: z.array(z.object({ id: z.string().min(1).max(300), label: z.string().max(2000), type: z.enum(FIELD_TYPES), options: z.array(z.string().max(500)).max(400), required: z.boolean() })).max(150), alone: z.boolean().optional() }).parse(await c.req.json())
     const found = await open(c.var.account.id, c.req.param('id'))
     if ('error' in found) return c.json({ error: found.error }, found.status)
-    const { answers, guessed, error } = await answerForm(ai.for(c.var.account), fields, found.person, found.vacancy, c.req.raw.signal)
+    const { answers, guessed, error } = await answerForm(ai.for(c.var.account), fields, found.person, found.vacancy, { alone: alone ?? found.person.wishes.autoSend, signal: c.req.raw.signal })
     return c.json({ answers, guessed, error: error ? aiFailure(error).body.error : null })
   })
   app.post('/api/jobs/vacancies/:id/sent', async c => {

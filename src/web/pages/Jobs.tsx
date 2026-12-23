@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { APPLICATION_STATUSES, COUNTRY_NAMES, EXTENSION, isNamed, isOlder, LIMITS, missingFacts, POINTS, REGIONS, ROLES, SKILLS, SKILLS_ENOUGH, YEARS_POINTS, YEARS_UNKNOWN, type Applicant, type Application, type ApplicationStatus, type FitLimit, type JobsState, type Match, type Region, type Role, type Wishes } from '../../shared/jobs.ts'
+import { APPLICATION_STATUSES, COUNTRY_NAMES, EXTENSION, isNamed, isOlder, LIMITS, missingFacts, OLDEST_EXTENSION, POINTS, REGIONS, ROLES, SKILLS, SKILLS_ENOUGH, YEARS_POINTS, YEARS_UNKNOWN, type Applicant, type Application, type ApplicationStatus, type FitLimit, type JobsState, type Match, type Region, type Role, type Wishes } from '../../shared/jobs.ts'
 import { api, ApiError, errorCode } from '../api.ts'
 import { formatDate, Icon, Logo, Notice, Strip } from '../components/ui.tsx'
 import { useT } from '../i18n.tsx'
@@ -23,7 +23,7 @@ const PAGE = 30
 const isToday = (moment: string) => new Date(moment).toDateString() === new Date().toDateString()
 /** The version of the browser extension, when it is installed. It leaves its mark on the page before the page is drawn. */
 const helperVersion = () => document.documentElement.dataset.helper
-const helperReady = () => { const version = helperVersion(); return version !== undefined && !isOlder(version, EXTENSION) }
+const helperReady = () => { const version = helperVersion(); return version !== undefined && !isOlder(version, OLDEST_EXTENSION) }
 
 /** Shows each part of a page only when the vacancies and the CV have arrived. */
 export function Jobs({ tab = '' }: { tab?: string | undefined }) {
@@ -205,7 +205,8 @@ function Apply({ applicant, matches, sent, run, reload }: { applicant: Applicant
       </ol>}
       {missing.join() === 'authorizedIn' ? <RightToWork applicant={applicant} run={run} />
         : missing.length ? <div className="ready-next"><p>{t('Для анкет не хватает|The forms also need|지원서에 더 필요한 정보')}: {missing.map(field => t(FACT[field]!)).join(', ')}.</p><a className="button primary" href="#/jobs/profile">{t('Дополнить анкету|Complete my details|정보 입력하기')}</a></div>
-        : !helper && <Install outdated={helperVersion() !== undefined} />}
+        : !helper ? <Install outdated={helperVersion() !== undefined} />
+        : isOlder(helperVersion()!, EXTENSION) && <details className="update"><summary>{t('Обнови расширение: новая версия берёт из резюме больше ответов|Update the extension: the new version answers more questions from your CV|확장 프로그램 업데이트: 새 버전은 이력서로 더 많은 질문에 답합니다')}</summary><Install outdated /></details>}
       <label className="check auto-send"><input type="checkbox" checked={on} onChange={event => {
         const next = event.target.checked
         setOn(next)

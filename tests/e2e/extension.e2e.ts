@@ -68,7 +68,7 @@ test('three forms are filled in, sent only by the person and appear in the list'
   await page.goto(`${site.url}#/jobs`)
   await page.locator('.band .primary.large').click()
   const [greenhouse, lever, ashby] = await Promise.all([formOf('greenhouse'), formOf('lever'), formOf('ashbyhq')])
-  await Promise.all([greenhouse, lever, ashby].map(form => panel(form).filter({ hasText: /yellow|check the form/i }).waitFor()))
+  await Promise.all([greenhouse, lever, ashby].map(form => panel(form).filter({ hasText: /yellow|check/i }).waitFor()))
 
   // Assert: facts, the text of the AI, the file and the lists are in their places.
   assert.deepEqual(await greenhouse.evaluate(() => ({
@@ -78,10 +78,11 @@ test('three forms are filled in, sent only by the person and appear in the list'
     fields: ['Aziz', 'Karimov', 'aziz.karimov@example.com', 'I build Node.js services and want to work on yours.', ''], file: 'Aziz_CV.txt',
     lists: ['No', 'GitLab careers page', 'Decline To Self Identify'], ticks: ['c1'], letter: 'I build Node.js services and want to work on yours.\n\nAziz Karimov',
   })
-  assert.deepEqual(await lever.evaluate(() => [...new FormData(document.forms[0]!)].map(([, value]) => (value instanceof File ? value.name : value))), ['Aziz_CV.txt', 'Aziz Karimov', 'aziz.karimov@example.com', 'Seoul, KOR', 'Yes'])
+  assert.deepEqual(await lever.evaluate(() => [...new FormData(document.forms[0]!)].map(([, value]) => (value instanceof File ? value.name : value))), ['Aziz_CV.txt', 'Aziz Karimov', 'aziz.karimov@example.com', 'Seoul, KOR', 'Yes', 'JavaScript, TypeScript'])
   // A remote vacancy without a country: whether a visa is needed is for the person to say.
   assert.deepEqual([await ashby.locator('._active_1').allInnerTexts(), await ashby.locator('.job-helper-open').allInnerTexts()].map(list => list.map(entry => entry.replace(/\s+/g, ' '))), [['Yes'], ['Will you require sponsorship for a visa? YesNo']])
-  assert.equal(await lever.locator('.job-helper-open').count(), 0)
+  // An optional question that the CV answers is filled in too, and marked, because nobody has checked it.
+  assert.deepEqual(await lever.locator('.job-helper-open').allInnerTexts(), ['Which programming languages do you use?'])
   // Yellow: the salary that nobody has given yet, and two short facts that the AI took from the CV.
   assert.equal(await greenhouse.locator('.job-helper-open').count(), 3)
   assert.match(await panel(greenhouse).innerText(), /1 question is for you/)
@@ -179,6 +180,7 @@ test('sending without the person: a complete form goes out, forms with a questio
   await lever.waitForEvent('close')
   const [sent, ...others] = await applications()
   assert.deepEqual([sent!.company, sent!.status, sent!.auto, others.length], ['Octopus Energy', 'applied', true, 0])
+  // Without the person an optional question stays empty: a guess of the AI must not go out unseen.
   assert.deepEqual(sent!.answers.map(pair => pair.answer), ['Aziz Karimov', 'aziz.karimov@example.com', 'Seoul, KOR', 'Yes'])
 
   // The page of the site knows it without a reload and stays in front.

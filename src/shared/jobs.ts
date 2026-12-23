@@ -372,8 +372,10 @@ export function withoutContacts(text: string, contacts: Contacts): string {
 export const EMPTY_CONTACTS: Contacts = { firstName: '', lastName: '', email: '', phone: '', city: '', country: '', linkedin: '', github: '', website: '' }
 export const EMPTY_FACTS: Facts = { authorizedIn: null, visa: '', salary: '', startDate: '', relocate: '', company: '', title: '', since: '', school: '', degree: '', discipline: '', privacy: false }
 export const DEFAULT_WISHES: Wishes = { regions: ['korea', 'asia', 'europe', 'anywhere'], roles: [], minFit: 70, perDay: 50, perCompany: 3, hideFaang: true, hidden: [], exceptCountries: [], autoSend: false }
-/** What has to be known before the first form is opened. */
-/** The version of the browser extension that this page needs; the same number stands in extension/manifest.json. */
-export const EXTENSION = '1.2.1'
+/** The newest version of the browser extension; the same number stands in extension/manifest.json. */
+export const EXTENSION = '1.3.0'
+/** Older ones no longer understand the site. Everything between the two still works. */
+export const OLDEST_EXTENSION = '1.2.1'
 export const isOlder = (version: string, than: string) => version.localeCompare(than, 'en', { numeric: true }) < 0
+/** What has to be known before the first form is opened. */
 export const missingFacts = ({ contacts, facts }: Pick<Applicant, 'contacts' | 'facts'>) => [...(['firstName', 'lastName', 'email', 'phone', 'city', 'country'] as const).filter(field => !contacts[field].trim()), ...(facts.authorizedIn === null ? ['authorizedIn' as const] : [])]

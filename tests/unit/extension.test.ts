@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import vm from 'node:vm'
-import { EXTENSION, isOlder } from '../../src/shared/jobs.ts'
+import { EXTENSION, isOlder, OLDEST_EXTENSION } from '../../src/shared/jobs.ts'
 
 // The background script runs with an empty browser: only its rules about addresses are used here.
 const nothing = { addListener() {} }
@@ -24,7 +24,7 @@ test('the CV goes only to the form that was opened', () => {
 })
 test('the page asks for the version that it offers for download', () => {
   assert.equal(JSON.parse(readFileSync('extension/manifest.json', 'utf8')).version, EXTENSION)
-  assert.ok(isOlder('1.9.0', '1.10.0') && !isOlder('1.10.0', '1.9.0') && !isOlder(EXTENSION, EXTENSION))
+  assert.ok(isOlder('1.9.0', '1.10.0') && !isOlder('1.10.0', '1.9.0') && !isOlder(EXTENSION, EXTENSION) && !isOlder(EXTENSION, OLDEST_EXTENSION))
 })
 test('a page after sending counts only when something was sent', () => {
   const thanks = 'https://job-boards.greenhouse.io/embed/job_app/confirmation'

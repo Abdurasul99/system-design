@@ -51,7 +51,7 @@ function filledIn(messages: { content: unknown }[]) {
   const prompt = JSON.stringify(messages[0]!.content), text = typeof messages[0]!.content === 'string' ? messages[0]!.content : (messages[0]!.content as { text: string }[]).map(part => part.text).join('')
   if (/Karimov|example\.com|1234-5678/i.test(prompt)) throw new Error('the AI got contacts from the CV')
   const questions = JSON.parse(/<questions>\n([\s\S]+)\n<\/questions>/.exec(text)![1]!) as { n: number; question: string; options?: string[] }[]
-  return questions.map(({ n, question, options }) => ({ n, answer: /leave this/i.test(question) ? [] : [options?.[0] ?? 'I build Node.js services and want to work on yours.'] }))
+  return questions.map(({ n, question, options }) => ({ n, ...(/programming languages/.test(question) ? { answer: ['JavaScript, TypeScript'], quote: 'JavaScript, TypeScript' } : { answer: /leave this/i.test(question) ? [] : [options?.[0] ?? 'I build Node.js services and want to work on yours.'], quote: '' }) }))
 }
 
 type Block = { type: string; text?: string; name?: string; id?: string; input?: unknown }

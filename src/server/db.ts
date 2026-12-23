@@ -210,6 +210,12 @@ const MIGRATIONS = [
     PRIMARY KEY (user_id, kind, key)
   );
   `,
+  "ALTER TABLE notes DROP CONSTRAINT notes_kind_check, ADD CONSTRAINT notes_kind_check CHECK (kind IN ('code','design','story','answer'))",
+  // What the CV itself said. A newer CV replaces exactly this and leaves alone what the person has corrected.
+  `
+  ALTER TABLE applicants ADD COLUMN facts_read jsonb NOT NULL DEFAULT '{}';
+  UPDATE applicants SET facts_read = jsonb_build_object('company', facts->'company', 'title', facts->'title', 'since', facts->'since', 'school', facts->'school', 'degree', facts->'degree', 'discipline', facts->'discipline');
+  `,
 ]
 
 // Both drivers hand timestamps over as "2026-12-22 06:15:29.265+00"; the app uses ISO strings everywhere.

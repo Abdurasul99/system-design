@@ -317,3 +317,38 @@ test('deleting the CV removes everything read from it and keeps the list of appl
   assert.deepEqual([left.applicant, left.matches.length, left.applications.length], [null, 0, 1])
   assert.equal((await db.query('SELECT user_id FROM applicants')).length, 0)
 })
+
+test('answers follow the CV: optional questions too, but a short one only with a proof', async t => {
+  const reply = text({ answers: [
+    { n: 0, answer: ['TypeScript, Python'], quote: 'JavaScript, TypeScript, Python' }, { n: 1, answer: ['Bachelors (BSc)'], quote: 'Bachelor of Computer Science' },
+    { n: 2, answer: ['5'], quote: 'Kubernetes for five years' }, { n: 3, answer: ['Node.js services like yours are what I build.'], quote: '' }, { n: 4, answer: ['Redis', 'Docker'], quote: 'Redis cache, Docker on AWS' },
+  ] })
+  const { json, requests, state } = await ready(t, [reply, reply])
+  const path = `/api/jobs/vacancies/${state.matches[0]!.id}/answers`
+  const field = (id: string, label: string, type: string, options: string[] = [], required = false) => ({ id, label, type, options, required })
+  const fields = [field('languages', 'Which programming languages do you use?', 'text'), field('degree', 'Degree', 'one', ['High school', 'Bachelors (BSc)']), field('k8s', 'Years with Kubernetes', 'text'), field('why', 'Why do you want to join?', 'long'), field('tools', 'Tools you know', 'many', ['Redis', 'Docker', 'Scala']), field('news', 'Send me news', 'tick', ['yes']), field('gender', 'Gender', 'text')]
+  const seen = await json<{ answers: Record<string, string[]>; guessed: string[] }>('POST', path, { fields, alone: false })
+  assert.deepEqual(seen.answers, { languages: ['TypeScript, Python'], degree: ['Bachelors (BSc)'], why: ['Node.js services like yours are what I build.'], tools: ['Redis', 'Docker'] })
+  // Whoever sends the form sees which short answers come from the AI.
+  assert.deepEqual(seen.guessed.sort(), ['degree', 'languages', 'tools'])
+  assert.doesNotMatch(JSON.stringify(requests), /Gender|Send me news/)
+  // Nobody looks at this form, so an optional short answer stays empty and does not hold the form back.
+  await json('POST', path, { fields, alone: true })
+  const asked = JSON.stringify(requests.at(-1))
+  assert.match(asked, /Why do you want to join/)
+  assert.doesNotMatch(asked, /Years with Kubernetes|Tools you know/)
+})
+
+test('a newer CV replaces what the older one said, and nothing that was corrected by hand', async t => {
+  const said = { company: 'Example Mobility', title: 'Backend Developer', since: '2024-06', school: 'Example University', degree: "Bachelor's Degree", discipline: 'Computer Science' }
+  const { json, state } = await ready(t, [text(said), text({ ...said, company: 'New Bank', title: 'Senior Developer', since: '2026-01', school: '' })])
+  assert.equal((await json<JobsState>('POST', '/api/jobs/cv/facts')).applicant!.facts.company, 'Example Mobility')
+  const { applicant } = await json<JobsState>('GET', '/api/jobs')
+  await json('PUT', '/api/jobs/applicant', { facts: { ...applicant!.facts, title: 'Tech Lead', visa: 'E-7' } })
+  const moved = await json<JobsState>('PUT', '/api/jobs/cv', { name: 'new.txt', data: base64(CV.replace('+82 10-1234-5678', '+82 10-8888-7777')) })
+  assert.notEqual(moved.applicant!.contacts.phone, state.applicant!.contacts.phone)
+  assert.match(moved.applicant!.contacts.phone.replace(/\D/g, ''), /1088887777$/)
+  const { company, title, since, school, visa } = (await json<JobsState>('POST', '/api/jobs/cv/facts')).applicant!.facts
+  assert.deepEqual({ company, title, since, school, visa }, { company: 'New Bank', title: 'Tech Lead', since: '2026-01', school: 'Example University', visa: 'E-7' })
+  assert.ok(!('factsRead' in moved.applicant!))
+})

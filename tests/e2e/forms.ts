@@ -50,6 +50,7 @@ const lever = page(`<form id="application-form"><ul>
   ${item('Full name <span>✱</span>', '<input name="name" type="text" required>')}${item('Email <span>✱</span>', '<input name="email" type="email" required>')}
   ${item('Current location <span>✱</span>', '<input class="location-input" name="location" type="text" required><div class="dropdown-results"></div>')}
   <li class="application-question custom-question"><div class="application-label">Will you require sponsorship for a visa?<span>✱</span></div><div class="application-field"><ul><li><label><input type="radio" name="cards[1]" value="Yes" required><span>Yes</span></label></li><li><label><input type="radio" name="cards[1]" value="No" required><span>No</span></label></li></ul></div></li>
+  ${item('Which programming languages do you use?', '<input name="cards[2]" type="text">')}
   </ul><button id="btn-submit" type="button">Submit application</button></form>`, `
   const place = document.querySelector('.location-input'), list = document.querySelector('.dropdown-results')
   place.addEventListener('keydown', () => setTimeout(() => { list.innerHTML = '<div class="dropdown-location">Seoul, Villa Corzo, Chiapas, MEX</div><div class="dropdown-location">Seoul, KOR</div>' }, 200))

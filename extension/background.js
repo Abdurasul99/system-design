@@ -153,7 +153,7 @@ const handlers = {
   },
   async answers({ fields }, sender) {
     const own = (await current()).tabs[sender.tab.id]
-    return own && isItsForm(own, sender.url) ? post(`vacancies/${own.vacancy.id}/answers`, { fields }) : null
+    return own && isItsForm(own, sender.url) ? post(`vacancies/${own.vacancy.id}/answers`, { fields, alone: Boolean(own.auto && !own.tried) }) : null
   },
   async cv(_, sender) {
     const own = (await current()).tabs[sender.tab.id]
