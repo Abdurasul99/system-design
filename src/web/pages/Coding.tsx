@@ -8,7 +8,7 @@ import { AskContext } from '../components/players.tsx'
 import { Company, Explain, formatDate, Icon, Missing, Notice } from '../components/ui.tsx'
 import { groupOf, GROUPS, problemById, PROBLEMS } from '../content/problems/index.ts'
 import { useT } from '../i18n.tsx'
-import { readDraft, saveDraft } from '../progress.ts'
+import { useNote } from '../notes.ts'
 
 const Editor = lazy(() => import('../components/Editor.tsx'))
 
@@ -103,17 +103,6 @@ function Input({ problem, language, of: [args, expected], got }: { problem: Prob
   )
 }
 
-const SAVE_AFTER_MS = 1500
-interface Draft { at: string; note: CodeNote }
-/** The newer of what this browser and the account remember. */
-function remembered(name: string, note: Note<CodeNote> | undefined): CodeNote | null {
-  try {
-    const draft = JSON.parse(readDraft(name) ?? 'null') as Draft | null
-    if (draft && (!note || draft.at > note.updatedAt)) return draft.note
-  } catch { /* a damaged draft */ }
-  return note?.body ?? null
-}
-
 function Solve({ problem, question }: { problem: Problem; question: string | null }) {
   const notes = useApi<Notes>('/notes/code')
   // Without the server the problem can still be solved; the draft stays in the browser.
@@ -134,21 +123,16 @@ function Timer({ minutes }: { minutes: number }) {
 function Workplace({ problem, question, notes }: { problem: Problem; question: string | null; notes: Notes }) {
   const { t, lang } = useT()
   const ask = useContext(AskContext)
-  const draftName = `code-${problem.id}`
-  const [note, setNote] = useState(() => notes.find(entry => entry.key === problem.id))
-  const [code, setCode] = useState<CodeNote>(() => {
-    const old = remembered(draftName, note)
+  const { note, body: code, latest, change, review: reviewNote } = useNote('code', problem.id, notes.find(entry => entry.key === problem.id), old => ({
     // The language of the last solution is probably the language of the next one.
-    const language = old?.language ?? notes[0]?.body.language ?? 'python'
-    return { language, python: old?.python || starter(problem, 'python'), javascript: old?.javascript || starter(problem, 'javascript') }
-  })
+    language: old?.language ?? notes[0]?.body.language ?? 'python', python: old?.python || starter(problem, 'python'), javascript: old?.javascript || starter(problem, 'javascript'),
+  }))
   const [version, setVersion] = useState(0)
   const [hints, setHints] = useState(0)
   const [looked, setLooked] = useState(false)
   const [state, setState] = useState<'idle' | 'loading' | 'running'>('idle')
   const [outcome, setOutcome] = useState<{ of: Outcome; cases: Case[]; language: Language } | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
-  const saving = useRef<ReturnType<typeof setTimeout>>(undefined)
   const stop = useRef<AbortController | null>(null)
   const result = useRef<HTMLDivElement>(null)
   const questions = useApi<Question[]>(`/questions?lang=${lang}&category=coding`)
@@ -158,31 +142,12 @@ function Workplace({ problem, question, notes }: { problem: Problem; question: s
   const position = PROBLEMS.indexOf(problem)
   const after = PROBLEMS.slice(position + 1).concat(PROBLEMS.slice(0, position)).find(entry => progressOf(notes.find(known => known.key === entry.id)) !== 'solved')
 
-  const save = (body: CodeNote) => api<Note<CodeNote>>('PUT', `/notes/code/${problem.id}`, body)
-  const latest = useRef(code)
-  function change(next: CodeNote) {
-    latest.current = next
-    setCode(next)
-    saveDraft(draftName, JSON.stringify({ at: new Date().toISOString(), note: next } satisfies Draft))
-    clearTimeout(saving.current)
-    saving.current = setTimeout(() => { saving.current = undefined; save(latest.current).then(setNote, () => {}) }, SAVE_AFTER_MS)
-  }
-  useEffect(() => () => {
-    stop.current?.abort()
-    if (saving.current === undefined) return
-    clearTimeout(saving.current)
-    void save(latest.current).catch(() => {})
-    // Only when the page is left.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  useEffect(() => () => stop.current?.abort(), [])
 
   /** What the attempt means for the plan: solved alone moves the task further away, a look at the solution brings it back tomorrow. */
   async function review(success: boolean) {
     try {
-      clearTimeout(saving.current)
-      saving.current = undefined
-      await save(latest.current)
-      setNote(await api<Note<CodeNote>>('POST', `/notes/code/${problem.id}/review`, { success }))
+      await reviewNote(success)
       if (question) await api('POST', `/questions/${question}/review`, { success, lang })
       setFailure(null)
     } catch (error) { setFailure(errorCode(error)) }

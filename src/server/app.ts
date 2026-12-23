@@ -78,6 +78,8 @@ export async function createApp({ db, store, ai, requireLogin, serverless, vacan
     if (!requireLogin && !isLoopback(new URL(c.req.url).hostname)) return c.json({ error: 'forbidden' }, 403)
     // Requests that change data or spend money need a JSON content type, which other sites cannot send without CORS approval.
     if (c.req.method !== 'GET' && !c.req.header('content-type')?.startsWith('application/json')) return c.json({ error: 'invalid' }, 415)
+    // Answers are for `fetch` and for a person who opens an address, never for `import` in code that somebody runs on the site.
+    if (!['empty', 'document', undefined].includes(c.req.header('sec-fetch-dest'))) return c.json({ error: 'forbidden' }, 403)
     c.header('cache-control', 'no-store')
     if (c.req.path === '/api/login' || c.req.path === '/api/cron/vacancies') return next()
     const account = requireLogin ? await accounts.bySession(getCookie(c, SESSION_COOKIE)) : await accounts.get(OWNER_ID)
@@ -431,8 +433,9 @@ export async function createApp({ db, store, ai, requireLogin, serverless, vacan
     })
   })
 
-  noteRoutes(app, { db })
-  jobRoutes(app, { jobs: new JobStore(db, vacancies), ai, keepAlive: serverless?.keepAlive ?? (() => {}), aiFailure, toId })
+  const jobs = new JobStore(db, vacancies)
+  noteRoutes(app, { db, jobs, ai, aiFailure })
+  jobRoutes(app, { jobs, ai, keepAlive: serverless?.keepAlive ?? (() => {}), aiFailure, toId })
 
   app.all('/api/*', c => c.json({ error: 'not_found' }, 404))
   const dist = path.join(ROOT, 'dist')

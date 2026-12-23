@@ -73,6 +73,8 @@ describe('solving a problem', { concurrency: 2 }, () => {
       const found = [];
       for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Worker', 'indexedDB', 'caches', 'document', 'localStorage']) if (globalThis[name] !== undefined) found.push(name);
       await import('${address}/worker.js').then(() => found.push('import'), () => {});
+      // The account of the person, read as a module of this very site.
+      await import(location.origin + '/api/me', { with: { type: 'json' } }).then(() => found.push('account'), () => {});
       return found;
     }`)
     assert.match(await verdict(), /Твой ответ\s+\[\]/)

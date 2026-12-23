@@ -179,6 +179,8 @@ test('mock interview: reply is stored, a failed turn is not, the scorecard updat
 test('access: foreign hosts, missing token, form posts and bad input are refused', async t => {
   const open = await setup(t)
   assert.equal((await open.app.request('http://evil.test/api/questions')).status, 403)
+  // Code that somebody runs in the trainer must not read the account with `import`.
+  assert.deepEqual(await Promise.all(['script', 'json', 'worker', 'empty', 'document'].map(async kind => (await open.app.request('http://localhost/api/me', { headers: { 'sec-fetch-dest': kind } })).status)), [403, 403, 403, 200, 200])
   assert.equal((await open.app.request('http://localhost/api/searches', { method: 'POST', body: 'company=x', headers: { 'content-type': 'text/plain' } })).status, 415)
   assert.equal((await open.call('POST', '/api/searches', { company: '', role: 'x' })).status, 400)
   assert.equal((await open.call('GET', '/api/questions/abc')).status, 404)

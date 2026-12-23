@@ -1,9 +1,14 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
+import { isNamed } from '../shared/jobs.ts'
 import { NOTE_KEY, NOTES, type Note, type NoteKind } from '../shared/notes.ts'
 import { nextReview } from '../shared/plan.ts'
-import type { Account } from '../shared/types.ts'
+import { storySchema } from '../shared/story.ts'
+import { LANGS, type Account } from '../shared/types.ts'
+import type { Ai } from './ai/client.ts'
+import { reviewStory, storyIdeas } from './ai/stories.ts'
 import type { Db } from './db.ts'
+import type { JobRoutesDeps } from './jobs/routes.ts'
 
 interface Row { key: string; body: unknown; streak: number; due_at: string | null; reviewed_at: string | null; updated_at: string }
 const toNote = (row: Row): Note<unknown> => ({ key: row.key, body: row.body, streak: row.streak, dueAt: row.due_at, reviewedAt: row.reviewed_at, updatedAt: row.updated_at })
@@ -12,10 +17,12 @@ const MOST_NOTES = 300
 /** Solving the same task twice in one evening is one repetition. */
 const SAME_SITTING_MS = 12 * 3_600_000
 
-export function noteRoutes(app: Hono<{ Variables: { account: Account } }>, { db }: { db: Db }) {
+export function noteRoutes(app: Hono<{ Variables: { account: Account } }>, { db, jobs, ai, aiFailure }: { db: Db; ai: Ai } & Pick<JobRoutesDeps, 'jobs' | 'aiFailure'>) {
   const kindOf = (text: string): NoteKind | null => (Object.hasOwn(NOTES, text) ? text as NoteKind : null)
   const find = async (user: number, kind: NoteKind, key: string) => (await db.query<Row>(`SELECT ${COLUMNS} FROM notes WHERE user_id = $1 AND kind = $2 AND key = $3`, [user, kind, key]))[0]
 
+  /** How much of each kind is due for a review today. */
+  app.get('/api/notes', async c => c.json(await db.query<{ kind: NoteKind; due: number }>('SELECT kind, count(*)::int AS due FROM notes WHERE user_id = $1 AND due_at <= now() GROUP BY kind ORDER BY kind', [c.var.account.id])))
   app.get('/api/notes/:kind', async c => {
     const kind = kindOf(c.req.param('kind'))
     if (!kind) return c.json({ error: 'not_found' }, 404)
@@ -46,5 +53,21 @@ export function noteRoutes(app: Hono<{ Variables: { account: Account } }>, { db 
     const kind = kindOf(c.req.param('kind'))
     const gone = kind ? await db.query('DELETE FROM notes WHERE user_id = $1 AND kind = $2 AND key = $3 RETURNING 1', [c.var.account.id, kind, c.req.param('key')]) : []
     return gone.length ? c.json({ ok: true }) : c.json({ error: 'not_found' }, 404)
+  })
+
+  // ---- Stories ----
+  const lang = z.enum(LANGS)
+  app.post('/api/stories/review', async c => {
+    const body = z.object({ story: storySchema, lang }).parse(await c.req.json())
+    if (!body.story.action.trim()) return c.json({ error: 'empty_story' }, 409)
+    try { return c.json(await reviewStory(ai.for(c.var.account), body.story, body.lang, c.req.raw.signal)) } catch (error) { const failure = aiFailure(error); return c.json(failure.body, failure.status) }
+  })
+  app.post('/api/stories/ideas', async c => {
+    const body = z.object({ lang }).parse(await c.req.json())
+    const person = await jobs.applicant(c.var.account.id)
+    if (!person) return c.json({ error: 'no_cv' }, 409)
+    // Without the name nobody could take it out of the text before the AI sees it.
+    if (!isNamed(person.contacts)) return c.json({ error: 'no_facts' }, 409)
+    try { return c.json(await storyIdeas(ai.for(c.var.account), person, body.lang, c.req.raw.signal)) } catch (error) { const failure = aiFailure(error); return c.json(failure.body, failure.status) }
   })
 }
