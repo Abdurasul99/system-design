@@ -1,0 +1,112 @@
+// Every screen in three languages and seven sizes: nothing may stick out, be cut off, stay untranslated or be unreadable.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { after, before, test } from 'node:test'
+import type { Page } from 'playwright-core'
+import { GUIDE, openPage, settled, signIn, startSite, type Site, type State } from './site.ts'
+
+const axe = readFileSync('node_modules/axe-core/axe.min.js', 'utf8')
+type Screen = [name: string, hash: string, act?: (page: Page) => Promise<unknown>]
+
+let site: Site
+const states: Record<'fresh' | 'busy', State> = {} as never
+let screens: Record<string, Screen[]>
+async function start() {
+  site = await startSite()
+  const id = async (title: string) => (await site.store.list({}, 'en')).find(question => question.title === title)!.id
+  const [coding, system, story] = await Promise.all([id('Rotting Oranges'), id('Design ChatGPT'), id('Conflict with a product manager')])
+  for (const lang of ['ru', 'en', 'ko'] as const) await site.store.saveGuide(coding, lang, GUIDE)
+  await site.store.saveBrief('Uber', 'Backend', 'ru', { process: 'Процесс', rounds: [{ name: 'Phone', detail: 'x' }, { name: 'Onsite', detail: 'y' }], advice: ['a'] })
+  states.fresh = await site.person('fresh')
+  const { page, context } = await openPage(site.browser)
+  await signIn(page, site.url)
+  states.busy = await context.storageState()
+  const post = (method: string, path: string, body: unknown) => page.evaluate(async ([method, path, body]) => {
+    const response = await fetch(path as string, { method: method as string, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    return response.headers.get('content-type')?.includes('json') ? await response.json() as { id: number } : (await response.text(), { id: 0 })
+  }, [method, path, body])
+  await post('PUT', '/api/target', { company: 'Amazon', role: 'Software Development Engineer', level: 'SDE II', interviewDate: '2099-01-10' })
+  await post('POST', `/api/questions/${coding}/review`, { success: true, lang: 'en' })
+  const [open, done] = [await post('POST', '/api/mocks', { questionId: system, lang: 'en' }), await post('POST', '/api/mocks', { questionId: coding, lang: 'en' })]
+  await post('POST', `/api/mocks/${done.id}/messages`, { content: `A long word ${'x'.repeat(90)}` })
+  await post('POST', `/api/mocks/${done.id}/finish`, {})
+  const step = (index: number) => (page: Page) => page.locator('.steps button').nth(index).click()
+  screens = {
+    'a new person': [['welcome', ''], ['position and date', '', page => page.locator('.company-card').first().click()], ['assistant', 'learn', page => page.locator('.ask-ai').click()], ['no interviews', 'practice'], ['own account', 'account']],
+    'plan and questions': [
+      ['today', ''], ['companies', 'companies'], ['every company', 'companies', page => page.locator('.finder > .secondary').click()], ['company page', 'companies/Uber'], ['company without questions', 'companies/Netflix'], ['unknown company', 'companies/Zzz%20Corp'], ['target form', '', page => page.locator('.title-row .secondary').click()], ['questions', 'questions'], ['company', 'questions?company=Uber'],
+      ['AI search', 'questions?company=Meta&role=SWE'], ['nothing found', 'questions?company=Stripe&category=behavioral'], ['missing question', 'questions/99999'],
+    ],
+    'one question': [
+      ['understand', `questions/${coding}`], ['see', `questions/${coding}`, step(1)], ['answer', `questions/${coding}`, async page => { await step(2)(page); await page.locator('.reveal summary').click() }], ['check', `questions/${coding}`, step(3)],
+      ['system design', `questions/${system}`, step(1)], ['no walkthrough', `questions/${system}`, step(3)], ['behavioral', `questions/${story}`, step(1)], ['behavioral answer', `questions/${story}`, step(2)],
+    ],
+    'practice and account': [['interview', `practice/${open.id}`], ['score', `practice/${done.id}`], ['list', 'practice'], ['missing interview', 'practice/999'], ['account', 'account']],
+    learning: [
+      ['stages', 'learn'], ['LLD', 'learn/stages/low-level-design'], ['lessons', 'learn/lessons'], ['lesson', 'learn/lessons/3'], ['new lesson', 'learn/lessons/23'], ['algorithm', 'learn/algorithms/hashing'], ['cases', 'learn/cases'], ['case', 'learn/cases/5'],
+      ['no case', 'learn/cases', page => page.locator('input[type=search]').fill('zzzz')], ['glossary', 'learn/glossary'],
+    ],
+  }
+}
+
+/** Runs inside the page. */
+const inspect = (lang: string) => {
+  const problems: string[] = []
+  const root = document.documentElement
+  if (root.scrollWidth > root.clientWidth) problems.push(`the page is ${root.scrollWidth - root.clientWidth}px too wide`)
+  const main = document.querySelector('main')!
+  if (main.innerText.trim().length < 40) problems.push(`almost empty: "${main.innerText}"`)
+  const broken = /undefined|NaN|\[object|Invalid Date/.exec(main.innerText)
+  if (broken) problems.push(`shows "${broken[0]}"`)
+  const russian = lang === 'RU' ? null : /[^\n]{0,30}[а-яё]{3,}[^\n]{0,30}/i.exec(main.innerText)
+  if (russian) problems.push(`not translated: "${russian[0]}"`)
+  for (const image of document.images) if (image.complete && !image.naturalWidth) problems.push(`broken picture ${image.src.slice(0, 80)}`)
+  for (const element of main.querySelectorAll<HTMLElement>('button, .button, .chips a, h1, .tag, .status')) {
+    if (element.clientWidth && element.scrollWidth > element.clientWidth + 2) problems.push(`cut off: "${element.innerText.slice(0, 40)}"`)
+  }
+  for (const row of main.querySelectorAll('.tabs, .chips, .companies, .canvas-tabs')) {
+    const active = row.querySelector('[aria-current],[aria-pressed=true]')?.getBoundingClientRect()
+    if (active && (active.right < 20 || active.left > root.clientWidth - 20)) problems.push('the chosen item is out of sight')
+  }
+  return [...new Set(problems)]
+}
+
+async function visit(group: string, state: 'fresh' | 'busy', [width, height]: readonly [number, number]) {
+  const { page, context, complaints } = await openPage(site.browser, { width, height, state: states[state] })
+  const problems: string[] = []
+  for (const lang of ['RU', 'EN', '한']) {
+    for (const [name, hash, act] of screens[group]!) {
+      const at = `${name}, ${lang}`
+      // A new address with the same page would keep its state, so the page is opened from scratch.
+      await page.goto('about:blank')
+      await page.goto(`${site.url}#/${hash}`)
+      await page.getByRole('button', { name: lang, exact: true }).click()
+      await page.locator('main h1').first().waitFor()
+      await settled(page)
+      try { await act?.(page); await settled(page) } catch (error) { problems.push(`${at}: ${(error as Error).message.split('\n')[0]}`) }
+      problems.push(...(await page.evaluate(inspect, lang)).map(problem => `${at}: ${problem}`))
+      if (lang === 'RU' && (width === 1440 || width === 390)) {
+        await page.evaluate(axe)
+        const violations = await page.evaluate(async () => (await (window as unknown as { axe: { run: (...options: unknown[]) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> } }).axe
+          .run(document, { runOnly: ['wcag2a', 'wcag2aa', 'best-practice'] })).violations.map(entry => `${entry.id} at ${entry.nodes.map(node => node.target.join(' ')).slice(0, 3).join(', ')}`))
+        problems.push(...violations.map(problem => `${at}: accessibility: ${problem}`))
+      }
+    }
+  }
+  await context.close()
+  return [...problems, ...new Set(complaints)]
+}
+
+/** Registers the test of one group. Every group is a file of its own, so they run at the same time. */
+export function testScreens(group: string) {
+  before(start)
+  after(() => site.stop())
+  test(`screens: ${group}`, async () => {
+    // Arrange
+    const sizes = [[1920, 1080], [1440, 900], [1024, 768], [768, 1024], [390, 844], [320, 568], [844, 390]] as const
+    // Act
+    const results = await Promise.all(sizes.map(async size => (await visit(group, group === 'a new person' ? 'fresh' : 'busy', size)).map(problem => `${size.join('x')} ${problem}`)))
+    // Assert
+    assert.deepEqual(results.flat(), [])
+  })
+}

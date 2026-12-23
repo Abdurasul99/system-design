@@ -1,0 +1,257 @@
+// Functional tests: choosing a company, the plan for today and the list of questions.
+import assert from 'node:assert/strict'
+import { after, afterEach, before, beforeEach, describe, test } from 'node:test'
+import type { Page } from 'playwright-core'
+import { openPage, startSite, type Site } from './site.ts'
+
+let site: Site
+let page: Page
+let complaints: string[]
+let people = 0
+before(async () => { site = await startSite() })
+after(() => site.stop())
+// Every test gets its own person, so the tests do not depend on each other.
+beforeEach(async () => {
+  ;({ page, complaints } = await openPage(site.browser, { timezone: 'Asia/Seoul', state: await site.person(`person${people++}`) }))
+  await page.goto(site.url)
+})
+afterEach(() => page.context().close())
+const go = (hash: string) => page.goto(`${site.url}#/${hash}`)
+const setTarget = async (company: string, date = '') => {
+  await page.locator('.finder input').fill(company)
+  await page.locator('.finder button', { hasText: company }).first().click()
+  await page.locator('[name=role]').fill('Backend Engineer')
+  if (date) await page.locator('[name=date]').fill(date)
+  await page.getByRole('button', { name: 'Составить план' }).click()
+}
+const localDay = (days: number) => { const date = new Date(Date.now() + days * 86_400_000); return date.toLocaleDateString('sv', { timeZone: 'Asia/Seoul' }) }
+const questionId = async (company: string, title: string) => (await site.store.list({ company }, 'en')).find(question => question.title === title)!.id
+
+const tasks = async () => await page.locator('.day').waitFor() ?? page.locator('.day li').evaluateAll(rows => rows.map(row => `${row.className} ${row.querySelector('a')!.textContent}`.trim()))
+
+describe('plan for today', () => {
+  test('a chosen company gives a plan, and "Start" opens its first task', async () => {
+    // Arrange
+    await setTarget('Amazon', localDay(12))
+    const next = await page.locator('.day .now a').first().innerText()
+    // Act
+    await page.locator('.day .now .button').click()
+    // Assert
+    await page.locator('h1', { hasText: next }).waitFor()
+    assert.deepEqual(complaints, [])
+  })
+
+  test('finished work is ticked off, also on another device, until the day is over', async () => {
+    // Arrange
+    await setTarget('Amazon', localDay(12))
+    const [lesson, question] = await tasks()
+    // Act
+    await page.locator('.day .now .button').click()
+    await page.getByRole('button', { name: 'Отметить пройденным' }).click()
+    await go('')
+    await page.locator('.day .done').waitFor()
+    await page.locator('.day .now .button').click()
+    await page.locator('.steps button').nth(3).click()
+    await page.getByRole('button', { name: 'Да, решил сам' }).click()
+    await page.locator('p[role=status]').waitFor()
+    const phone = await openPage(site.browser, { width: 390, timezone: 'Asia/Seoul', state: { ...await page.context().storageState(), origins: [] } })
+    await phone.page.goto(site.url)
+    await phone.page.locator('.day-end').waitFor()
+    const done = await phone.page.locator('.day .done > div > a').allInnerTexts()
+    await phone.page.getByRole('button', { name: 'Есть силы, ещё 30 минут' }).click()
+    // Assert
+    await phone.page.locator('.day .now').waitFor()
+    assert.deepEqual(done.map(title => `now ${title}`).slice(0, 1).concat(done.slice(1)), [lesson, question])
+    assert.deepEqual([...complaints, ...phone.complaints], [])
+    await phone.context.close()
+  })
+
+  test('the days left are counted in the time zone of the reader', async () => {
+    // Arrange
+    const date = localDay(5)
+    // Act
+    await setTarget('Amazon', date)
+    // Assert
+    assert.equal(await page.locator('.countdown b').innerText(), '5 дней')
+  })
+
+  test('a date in the past is called past, not today', async () => {
+    // Arrange
+    const date = localDay(-3)
+    // Act
+    await setTarget('Amazon', date)
+    // Assert
+    assert.match(await page.locator('.day-end').innerText(), /Дата интервью прошла/)
+    assert.deepEqual([await page.locator('.countdown').count(), await page.locator('.day').count()], [0, 0])
+  })
+
+  test('the day before brings nothing new, only a calm list that remembers its ticks', async () => {
+    // Arrange
+    await setTarget('Amazon', localDay(1))
+    // Act
+    await page.locator('.calm input').nth(1).check()
+    await page.reload()
+    // Assert
+    await page.locator('.calm').waitFor()
+    assert.deepEqual(await page.locator('.calm input').evaluateAll(boxes => boxes.map(box => (box as HTMLInputElement).checked)), [false, true, false, false, false])
+    assert.equal(await page.locator('.day').count(), 0)
+  })
+
+  test('more time per day gives a longer plan', async () => {
+    // Arrange
+    await setTarget('Amazon', localDay(12))
+    const before = (await tasks()).length
+    // Act
+    await page.getByRole('button', { name: 'Изменить цель' }).click()
+    await page.locator('[name=minutes]').selectOption('120')
+    await page.getByRole('button', { name: 'Составить план' }).click()
+    await page.locator('.target-form').waitFor({ state: 'detached' })
+    // Assert
+    await page.waitForFunction(count => document.querySelectorAll('.day li').length > count, before)
+  })
+
+  test('changing the target can be cancelled', async () => {
+    // Arrange
+    await setTarget('Uber')
+    await page.getByRole('button', { name: 'Изменить цель' }).click()
+    // Act
+    await page.getByRole('button', { name: 'Отмена' }).click()
+    // Assert
+    assert.equal(await page.locator('.panel.form').count(), 0)
+    assert.match(await page.locator('h1').innerText(), /Uber/)
+  })
+
+  test('a company without questions leads to the search with the fields filled in', async () => {
+    // Arrange
+    await setTarget('Kakao')
+    // Act
+    await page.locator('.empty .primary').click()
+    // Assert
+    await page.locator('.ai-search').waitFor()
+    assert.deepEqual([await page.locator('[name=company]').inputValue(), await page.locator('[name=role]').inputValue()], ['Kakao', 'Backend Engineer'])
+  })
+})
+
+describe('companies', () => {
+  test('the search finds a company, and its page shows what it asks', async () => {
+    // Arrange
+    await go('companies')
+    await page.locator('.company-card').first().waitFor()
+    // Act
+    await page.locator('.finder input').fill('ube')
+    await page.keyboard.press('Enter')
+    // Assert
+    await page.locator('h1', { hasText: 'Uber' }).waitFor()
+    const own = await site.store.list({ company: 'Uber' }, 'en')
+    assert.match(await page.locator('.target .lead').innerText(), new RegExp(`Вопросов: ${own.length}`))
+    assert.deepEqual([await page.locator('.rows li').count(), await page.locator('.bars li').count() > 2], [5, true])
+    await page.locator('.bars a').first().click()
+    await page.locator('.patterns [aria-pressed=true]').waitFor()
+    assert.deepEqual(complaints, [])
+  })
+
+  test('"Prepare for this interview" leads to the plan', async () => {
+    // Arrange
+    await go('companies/Google')
+    // Act
+    await page.getByRole('button', { name: 'Готовиться к этому интервью' }).click()
+    await page.getByRole('button', { name: 'Составить план' }).click()
+    // Assert
+    await page.locator('.day').waitFor()
+    assert.equal(await page.locator('h1').innerText(), 'Google')
+    await go('companies/Google')
+    await page.getByRole('link', { name: 'Открыть мой план' }).waitFor()
+  })
+
+  test('an unknown company opens with the AI search, and the found questions stay', async () => {
+    // Arrange
+    await go('companies')
+    // Act
+    await page.locator('.finder input').fill('Toss & Co/50%')
+    await page.locator('.unknown-company').click()
+    await page.locator('h1', { hasText: 'Toss & Co/50%' }).waitFor()
+    await page.locator('[name=role]').fill('Backend')
+    await page.locator('.ai-search .primary').click()
+    // Assert
+    await page.locator('.rows a', { hasText: 'Design a transfer limit service' }).waitFor()
+    assert.deepEqual(complaints, [])
+  })
+})
+
+describe('questions', () => {
+  test('company, position, type and pattern narrow the list down', async () => {
+    // Arrange
+    await go('questions')
+    await page.locator('.rows').first().waitFor()
+    const counts = [await page.locator('.rows li').count()]
+    const count = async (check: () => Promise<unknown>) => { await check(); counts.push(await page.locator('.rows li').count()) }
+    // Act
+    await page.locator('.companies button', { hasText: 'Amazon' }).click()
+    await count(() => page.locator('h1', { hasText: 'Amazon' }).waitFor().then(() => page.locator('.rows .company').waitFor({ state: 'detached' })))
+    await page.getByLabel('Позиция и уровень').selectOption('Software Development Engineer, SDE II')
+    await count(() => page.waitForURL(/who=/))
+    await page.getByRole('button', { name: /^Кодинг/ }).click()
+    await count(() => page.waitForURL(/category=coding/))
+    await page.locator('.patterns button').first().click()
+    await count(() => page.waitForURL(/pattern=/))
+    // Assert
+    assert.deepEqual(counts, [...counts].sort((a, b) => b - a))
+    assert.equal(new Set(counts).size, counts.length, counts.join())
+    assert.ok(counts.at(-1)! > 0)
+  })
+
+  test('the back button returns to the same filters', async () => {
+    // Arrange
+    await go('questions?company=Uber&category=coding')
+    await page.locator('.rows .row-main a').first().click()
+    await page.locator('.steps').waitFor()
+    // Act
+    await page.goBack()
+    // Assert
+    await page.locator('h1', { hasText: 'Uber' }).waitFor()
+    assert.equal(await page.locator('.chips [aria-pressed=true]').innerText(), 'Кодинг 4')
+  })
+
+  test('the text search understands Russian in any case and explains an empty result', async () => {
+    // Arrange
+    await go('questions')
+    const search = page.locator('input[type=search]')
+    // Act
+    await search.fill('ПАРКОВКУ')
+    await page.waitForFunction(() => document.querySelectorAll('.rows li').length === 1)
+    const title = await page.locator('.rows .row-main a').innerText()
+    await search.fill('qqqqq')
+    // Assert
+    assert.equal(title, 'Design a parking lot')
+    assert.match(await page.locator('.empty').innerText(), /Ничего не нашлось/)
+  })
+
+  test('damaged filters in the address do not break the page', async () => {
+    // Arrange
+    const address = 'questions?months=abc&category=zzz&pattern=zzz&sort=1&company=%20'
+    // Act
+    await go(address)
+    // Assert
+    await page.locator('.rows, .empty').first().waitFor()
+    assert.equal(await page.locator('.notice').count(), 0)
+    assert.deepEqual(complaints, [])
+  })
+
+  test('the LeetCode link leads to the right problem in a new tab', async () => {
+    // Arrange
+    await go(`questions/${await questionId('Amazon', 'Rotting Oranges')}`)
+    // Act
+    const link = page.locator('.asked .leetcode')
+    // Assert
+    assert.deepEqual([await link.getAttribute('href'), await link.getAttribute('target')], ['https://leetcode.com/problems/rotting-oranges/', '_blank'])
+  })
+
+  test('an address that does not exist offers a way back', async () => {
+    // Arrange
+    await go('questions/99999')
+    // Act
+    await page.locator('.missing .primary').click()
+    // Assert
+    await page.locator('.rows').first().waitFor()
+  })
+})

@@ -1,4 +1,4 @@
-const dictionary=`
+export const dictionary=`
 API|Контракт обмена данными. Например, GET /balance запрашивает баланс.|A data exchange contract. GET /balance requests the balance.|데이터 교환 규약입니다. GET /balance로 잔액을 요청합니다.
 DNS|Переводит доменное имя в сетевой адрес, чтобы клиент нашёл сервер.|Resolves a domain to a network address so clients can locate a server.|도메인을 네트워크 주소로 바꿔 서버를 찾습니다.
 HTTPS|HTTP поверх защищённого соединения TLS. Защищает запрос и ответ в пути.|HTTP over TLS protects requests and responses in transit.|TLS 위의 HTTP로 전송 중 요청과 응답을 보호합니다.
@@ -18,9 +18,3 @@ RAG|Поиск дополняет запрос к модели подходящ�
 SSE|Долгий HTTP-ответ, в котором сервер отправляет клиенту последовательность событий.|A long-lived HTTP response streaming events from server to client.|서버가 클라이언트에 이벤트를 연속으로 전송하는 장기 HTTP 응답입니다.
 TTL|Время до истечения записи. При TTL 60 секунд кэш потребует обновления после минуты.|Time to live. With a 60-second TTL a cache entry expires after a minute.|유효 시간입니다. TTL이 60초면 1분 후 캐시가 만료됩니다.
 `.trim().split('\n').map(line=>line.split('|'))
-function glossary(){
-let body=(element('content').innerText||'')+' '+(document.querySelector('h1').textContent||'')
-let entries=dictionary.filter(entry=>entry[0].split(' / ').some(term=>body.toLowerCase().includes(term.toLowerCase())))
-entries=entries.concat(dictionary.filter(entry=>!entries.includes(entry)))
-element('content').insertAdjacentHTML('beforeend','<details id="glossaryPanel"><summary>'+translate('Словарь терминов|Glossary|용어 사전')+'</summary>'+entries.map(entry=>'<p><b>'+entry[0]+'</b> — '+translate(entry.slice(1))+'</p>').join('')+'</details>')
-}

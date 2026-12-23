@@ -1,16 +1,70 @@
 # System Design Lab
 
-Interactive learning in Russian, English and Korean.
+Prepare for one specific interview: find the company, see what it asks, and get a calm plan for every day up to the date. Each question is worked through in four steps: understand, see it animated, answer, check yourself. An assistant finds stored questions and draws how things work. Interface in Russian, English and Korean.
 
-Open the site with a modern web browser. The application uses static HTML, CSS, JavaScript and SVG, without a build step. Learning progress is stored locally in the browser. No credentials or database are required.
+## Start
 
-## Learning paths
+Requires Node.js 22.13 or newer.
 
-- Start with request processing, load balancing, caching and background work.
-- Study six PostgreSQL modules with SQL examples. Statements illustrate independent schemas and assume the referenced tables exist.
-- Apply the concepts to money movement, payment retries, marketplaces, messaging, streaming, partitions and telemetry.
-- Explore the company casebook. Dates label public reports or explicitly stated months. No employer endorsement or guarantee of recurrence is implied. Industry recommendations in the Fortune 500 directory are editorial suggestions.
+```bash
+npm install
+cp .env.example .env    # then fill it in, see below
+npm run build
+npm start               # http://localhost:8787
+```
 
-## Verification
+For development use `npm run dev` and open http://localhost:5173.
 
-Run `node --test tests/*.test.cjs` on Node.js 22 or newer. Tests use the Node.js standard library. Only the static site assets are required for hosting. See the QA report for coverage and limitations.
+## Settings (`.env`, never committed)
+
+| Name | Purpose |
+|---|---|
+| `DATABASE_URL` | PostgreSQL address, for example from Neon. Empty: a PostgreSQL built into the app stores data in `data/postgres`. |
+| `DEEPSEEK_API_KEY` | Turns on the AI: the assistant, search, walkthroughs and mock interviews. Used when it is set. |
+| `DEEPSEEK_MODEL` | Optional, default `deepseek-v4-pro`. The internet search always uses `deepseek-flash`, the only DeepSeek model that has it. |
+| `ANTHROPIC_API_KEY` | The same with Claude, used when there is no DeepSeek key. |
+| `AI_DAILY_BUDGET_USD` | Stops new AI requests after this amount per day. Default 5. A request that has already started is finished, so the total can go slightly over. |
+
+To fill a Neon database, put its connection string into `.env` and run `npm run db:setup`. It creates the tables and loads the starter questions; running it again changes nothing.
+
+## LeetCode links
+
+`src/server/leetcode-data.ts` lists every problem (number, title, address, difficulty), taken from github.com/doocs/leetcode. Exact titles are linked automatically; `src/server/leetcode.ts` holds the hand-checked pairs for reworded and similar tasks.
+
+## Accounts
+
+On your own computer the app opens without a login. On a public `HOST` and on Vercel everybody signs in. `npm run account -- <login>` sets the owner's login and a new random password and writes them to `login.txt`; it is also the way back in after a forgotten password. The owner creates accounts for other people on the account page. Progress, goal, searches and mock interviews are personal; questions and guides are shared. Finished lessons are kept in the browser and copied to the account.
+
+## Publish to Vercel
+
+`npm run build:vercel`, then `vercel deploy --prebuilt --prod`. The project needs `DATABASE_URL` and, for the AI, `DEEPSEEK_API_KEY` or `ANTHROPIC_API_KEY`; set them with `vercel env add`. Vercel stops a request after 300 seconds, so the AI search is shorter there: about one minute and up to 15 questions.
+
+## How it works
+
+- `src/web` is the React interface. Lessons, algorithm animations and company cases work without the server.
+- `src/server` is the API. `db.ts` holds the schema, `questions.ts` the queries, `ai/` everything that talks to the AI (`client.ts` hides the differences between DeepSeek and Claude).
+- `src/shared` holds the types, the daily plan (`plan.ts`) and the format of AI drawings (`scene.ts`).
+
+The AI search reads the web, then stores a question only if its link is a page the search really opened and its date is within the chosen period. Undated questions are kept and marked. Rewordings of one question are merged, and every source is listed.
+
+A lesson animation is a script (`content/movie.ts`): parts on a grid and moments in which something travels and the parts change. A drawing by the assistant has the same format, so it plays in the same player. The server checks it first (`tidyScene`), and the page shows it while it is still being written.
+
+The plan of a day counts the minutes of every task. It holds what was done today, due reviews, one lesson and new questions of the least practised types. The day before the interview brings nothing new.
+
+Algorithm animations are recorded from the real algorithm while it runs, so they always match the code next to them.
+
+## Limits
+
+- Questions come from candidates' accounts, not from the companies.
+- Texts written to the assistant and in mock interviews are sent to the AI provider. The login and the e-mail address are not.
+- Company names and logos belong to their owners, see `BRANDS.md`.
+
+## Checks
+
+```bash
+npm run typecheck
+npm test            # unit, mock and integration tests
+npm run test:e2e    # the real site in the installed Chrome
+```
+
+The tests use a simulated AI and an in-memory PostgreSQL, so they cost nothing. What they cover is listed in `QA.md`.

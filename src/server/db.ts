@@ -1,0 +1,218 @@
+import { mkdirSync } from 'node:fs'
+import path from 'node:path'
+import type { PGlite, Transaction } from '@electric-sql/pglite'
+import pg from 'pg'
+
+type Value = string | number | boolean | null | string[] | number[]
+export interface Sql {
+  query<Row>(text: string, values?: Value[]): Promise<Row[]>
+  /** Runs several statements at once, without parameters. */
+  exec(text: string): Promise<void>
+}
+export interface Db extends Sql {
+  /** 'neon' style server, or the PostgreSQL that is built into this app. */
+  readonly kind: 'remote' | 'local'
+  transaction<Result>(work: (tx: Sql) => Promise<Result>): Promise<Result>
+  close(): Promise<void>
+}
+
+// Each entry runs once, in order. Append new entries; never edit a released one.
+const MIGRATIONS = [
+  `
+  CREATE TABLE companies (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name text NOT NULL,
+    name_key text NOT NULL UNIQUE
+  );
+  CREATE TABLE questions (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    company_id integer NOT NULL REFERENCES companies(id),
+    category text NOT NULL CHECK (category IN ('system_design','coding','low_level_design','technical','behavioral')),
+    title text NOT NULL,
+    title_key text NOT NULL,
+    prompt_ru text, prompt_en text, prompt_ko text,
+    topics text[] NOT NULL DEFAULT '{}',
+    search_text text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (company_id, category, title_key)
+  );
+  -- One row per account of a question being asked. Frequency and recency come from here.
+  CREATE TABLE reports (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    question_id integer NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+    url text NOT NULL,
+    site_title text NOT NULL,
+    -- Text, because many sources give only a month: 2026-05 or 2026-05-17.
+    reported_at text CHECK (reported_at ~ '^\\d{4}-\\d{2}(-\\d{2})?$'),
+    evidence text NOT NULL CHECK (evidence IN ('report','compiled')),
+    role text NOT NULL DEFAULT '',
+    level text NOT NULL DEFAULT '',
+    round text NOT NULL DEFAULT ''
+  );
+  CREATE UNIQUE INDEX reports_unique ON reports (question_id, url, coalesce(reported_at, ''), role, level);
+  CREATE TABLE progress (
+    question_id integer PRIMARY KEY REFERENCES questions(id) ON DELETE CASCADE,
+    status text NOT NULL CHECK (status IN ('learning','ready')),
+    streak integer NOT NULL DEFAULT 0,
+    due_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL
+  );
+  CREATE TABLE guides (
+    question_id integer NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+    lang text NOT NULL,
+    body jsonb NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (question_id, lang)
+  );
+  CREATE TABLE briefs (
+    company_id integer NOT NULL REFERENCES companies(id),
+    role text NOT NULL,
+    lang text NOT NULL,
+    body jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (company_id, role, lang)
+  );
+  CREATE TABLE searches (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    company text NOT NULL, role text NOT NULL, level text NOT NULL,
+    months integer NOT NULL,
+    status text NOT NULL DEFAULT 'running' CHECK (status IN ('running','done','failed')),
+    error text,
+    found integer NOT NULL DEFAULT 0,
+    added integer NOT NULL DEFAULT 0,
+    rejected integer NOT NULL DEFAULT 0,
+    cost_usd double precision NOT NULL DEFAULT 0,
+    started_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE ai_usage (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    kind text NOT NULL,
+    model text NOT NULL,
+    cost_usd double precision NOT NULL,
+    day text NOT NULL
+  );
+  CREATE INDEX ai_usage_day ON ai_usage (day);
+  CREATE TABLE mocks (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    question_id integer NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+    lang text NOT NULL,
+    started_at timestamptz NOT NULL DEFAULT now(),
+    finished_at timestamptz,
+    scorecard jsonb
+  );
+  CREATE TABLE mock_messages (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    mock_id integer NOT NULL REFERENCES mocks(id) ON DELETE CASCADE,
+    role text NOT NULL CHECK (role IN ('user','assistant')),
+    content text NOT NULL
+  );
+  CREATE INDEX mock_messages_mock ON mock_messages (mock_id);
+  CREATE TABLE settings (key text PRIMARY KEY, value jsonb NOT NULL);
+  `,
+  // Accounts. Everything stored so far belongs to the first one, the owner, who cannot sign in until a password is set.
+  `
+  CREATE TABLE users (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    login text NOT NULL UNIQUE,
+    password_hash text NOT NULL,
+    is_admin boolean NOT NULL DEFAULT false,
+    active boolean NOT NULL DEFAULT true,
+    -- NULL: only the budget of the whole site applies.
+    daily_budget_usd double precision,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  INSERT INTO users (login, password_hash, is_admin) VALUES ('owner', '', true);
+  CREATE TABLE sessions (
+    token_hash text PRIMARY KEY,
+    user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at timestamptz NOT NULL
+  );
+  CREATE TABLE login_attempts (login text NOT NULL, address text NOT NULL, at timestamptz NOT NULL DEFAULT now());
+  CREATE INDEX login_attempts_at ON login_attempts (at);
+  ALTER TABLE progress ADD COLUMN user_id integer NOT NULL DEFAULT 1 REFERENCES users(id) ON DELETE CASCADE;
+  ALTER TABLE progress ALTER COLUMN user_id DROP DEFAULT, DROP CONSTRAINT progress_pkey, ADD PRIMARY KEY (user_id, question_id);
+  ALTER TABLE mocks ADD COLUMN user_id integer NOT NULL DEFAULT 1 REFERENCES users(id) ON DELETE CASCADE;
+  ALTER TABLE mocks ALTER COLUMN user_id DROP DEFAULT;
+  ALTER TABLE searches ADD COLUMN user_id integer NOT NULL DEFAULT 1 REFERENCES users(id) ON DELETE CASCADE;
+  ALTER TABLE searches ALTER COLUMN user_id DROP DEFAULT;
+  ALTER TABLE ai_usage ADD COLUMN user_id integer NOT NULL DEFAULT 1 REFERENCES users(id) ON DELETE CASCADE;
+  ALTER TABLE ai_usage ALTER COLUMN user_id DROP DEFAULT;
+  UPDATE settings SET key = 'target:1' WHERE key = 'target';
+  `,
+  // The assistant: one running conversation per account.
+  `
+  CREATE TABLE chat_messages (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role text NOT NULL CHECK (role IN ('user','assistant')),
+    content text NOT NULL,
+    drawings jsonb NOT NULL DEFAULT '[]',
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX chat_messages_user ON chat_messages (user_id, id);
+  `,
+]
+
+// Both drivers hand timestamps over as "2026-12-22 06:15:29.265+00"; the app uses ISO strings everywhere.
+const TIMESTAMPTZ = 1184
+const toIso = (value: string) => new Date(value.replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00')).toISOString()
+
+async function connectRemote(url: string): Promise<Db> {
+  pg.types.setTypeParser(TIMESTAMPTZ, toIso)
+  const pool = new pg.Pool({ connectionString: url, max: 8, connectionTimeoutMillis: 15_000 })
+  // Neon closes idle connections when it goes to sleep; the pool opens a new one on the next query.
+  pool.on('error', error => console.error(`Database connection closed: ${error.message}`))
+  if (process.env.VERCEL) (await import('@vercel/functions')).attachDatabasePool(pool)
+  const wrap = (runner: pg.Pool | pg.PoolClient): Sql => ({
+    query: async <Row>(text: string, values: Value[] = []) => (await runner.query(text, values)).rows as Row[],
+    exec: async text => void await runner.query(text),
+  })
+  return {
+    kind: 'remote',
+    ...wrap(pool),
+    async transaction(work) {
+      const client = await pool.connect()
+      let broken: Error | undefined
+      try {
+        await client.query('BEGIN')
+        const result = await work(wrap(client))
+        await client.query('COMMIT')
+        return result
+      } catch (error) {
+        await client.query('ROLLBACK').catch((failure: Error) => { broken = failure })
+        throw error
+      } finally {
+        client.release(broken)
+      }
+    },
+    close: () => pool.end(),
+  }
+}
+
+async function openLocal(folder: string | null): Promise<Db> {
+  // Loaded on demand: hosts with a real database do not ship it.
+  const { PGlite } = await import('@electric-sql/pglite')
+  if (folder) mkdirSync(path.dirname(folder), { recursive: true })
+  const lite = await PGlite.create({ ...(folder ? { dataDir: folder } : {}), parsers: { [TIMESTAMPTZ]: toIso } })
+  const wrap = (runner: PGlite | Transaction): Sql => ({
+    query: async <Row>(text: string, values: Value[] = []) => (await runner.query<Row>(text, values)).rows,
+    exec: async text => void await runner.exec(text),
+  })
+  return { kind: 'local', ...wrap(lite), transaction: work => lite.transaction(tx => work(wrap(tx))), close: () => lite.close() }
+}
+
+/** `url`: a PostgreSQL address such as Neon. Without it, a local folder is used; null keeps everything in memory. */
+export async function openDb(options: { url?: string; folder: string | null }): Promise<Db> {
+  const db = options.url ? await connectRemote(options.url) : await openLocal(options.folder)
+  await db.transaction(async tx => {
+    // Two servers starting together must not create the tables twice.
+    await tx.query('SELECT pg_advisory_xact_lock(724001)')
+    await tx.exec('CREATE TABLE IF NOT EXISTS schema_version (version integer PRIMARY KEY)')
+    const [row] = await tx.query<{ version: number }>('SELECT coalesce(max(version), 0) AS version FROM schema_version')
+    for (let next = row!.version; next < MIGRATIONS.length; next++) {
+      await tx.exec(MIGRATIONS[next]!)
+      await tx.query('INSERT INTO schema_version VALUES ($1)', [next + 1])
+    }
+  })
+  return db
+}

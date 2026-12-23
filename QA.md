@@ -1,21 +1,20 @@
-# Release checks
+# Checks
 
-Run `node --test tests/*.test.cjs`. The release suite passed on Node.js 24.24.0.
+Everything here is automatic. The AI is simulated and PostgreSQL runs in memory, so the checks need no key and no network.
 
-## Automated coverage
+## `npm test`
 
-- Unit tests cover capacity math, invalid stored state, playback timers, speed, translated data, source dates and asset references.
-- Integration tests execute the application scripts with a minimal document and storage adapter. They check navigation, saved progress, 500 directory entries, company search, GPU allocation and all answer choices.
-- The render matrix checks 59 scenarios × 4 steps × 3 languages × 2 layout widths (390 and 1280 pixels). It checks generated scene markup and content, without measuring actual mobile layout.
+- **Unit** (`tests/unit`): the day plan (time budget, reviews, finished work, the last days), pace, company finder, tidying of AI drawings, dates, duplicates, LeetCode links, passwords. Content: 29 lessons and 42 cases have every text in three languages, every animation points only at parts that exist, every step changes something, every algorithm ends with the right answer.
+- **Mock** (`tests/mock`): the AI client (cost, limits, refusals, broken answers) and the browser's API client (lost connection, ended session, events cut in half).
+- **Integration** (`tests/integration`): the API together with the database: search from the first request to the stored question, invented links and old dates, walkthroughs, mock interviews, the assistant with its tools, accounts, limits, wrong input, simultaneous requests.
 
-## Chrome review
+## `npm run test:e2e` (installed Chrome)
 
-Checked DoorDash with five stars (36/9 to 41/10). Checked lesson navigation, switching languages on the second step, the K7 payment quiz, default calculator outputs, the AI filter, an Anthropic case, the directory total and the PostgreSQL index example.
+- **Functional**: signing in, the plan of the day on two devices, companies, question filters, the four steps of a question, the assistant and its canvas, mock interview, lessons, accounts.
+- **Screens**: every screen in three languages at 1920, 1440, 1024, 768, 390 and 320 px and on a phone turned sideways (844×390): nothing sticks out, is cut off, stays untranslated or is empty; accessibility rules (axe) at 1440 and 390 px.
+- **Animations**: every step of every lesson, case, algorithm and interview stage; every moment of lessons and cases in three languages, looking for texts that do not fit.
+- **Sign-in page and assistant**: from 2560 px down to 280 px and on phones held sideways.
 
-## Content scope
+## Not covered
 
-17 lessons and 42 case studies across 24 companies, including an ElevenLabs documentation exercise and a secondary account of a related dubbing workflow. Public accounts can be inaccurate. Publication dates and reported event months are separate. The most recent occurrence of any question cannot be established from public posts. The Fortune 500 directory maps industries to recommended lessons. It does not establish question history for 500 employers.
-
-## Limits
-
-Static simulations run in the browser. SQL samples are illustrative fragments for independent schemas. No production payment requests or database statements were executed. Physical phone testing, load testing of the hosting provider, formal accessibility certification and independent language review were outside the completed checks.
+Answers of the real model (checked by hand), load testing, browsers other than Chrome, physical phones, review of the Korean texts by a native speaker.
