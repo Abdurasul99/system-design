@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { costUsd } from '../../src/server/ai/client.ts'
+import Anthropic from '@anthropic-ai/sdk'
+import { Ai, claude, costUsd } from '../../src/server/ai/client.ts'
 import { urlKey, verify } from '../../src/server/ai/research.ts'
 import { practiceFor } from '../../src/server/leetcode.ts'
 import { countPatterns, PATTERNS } from '../../src/shared/patterns.ts'
@@ -141,6 +142,22 @@ test('the daily budget stops new requests', async t => {
   const refused = await call('POST', '/api/questions/2/guide', { lang: 'ru' })
   assert.deepEqual([refused.status, await refused.json()], [429, { error: 'budget' }])
   assert.equal(costUsd('unknown-model', usage as never), 0.008 + 0.04 + 0.01)
+})
+
+test('the daily budget: simultaneous requests cannot all pass the same check', async t => {
+  const { call, requests } = await setup(t, [...guideReplies(), ...guideReplies(), ...guideReplies()], { budget: 0.01 })
+  const answers = await Promise.all([1, 2, 3].map(id => call('POST', `/api/questions/${id}/guide`, { lang: 'ru' })))
+  assert.deepEqual([answers.map(answer => answer.status).sort(), requests.length <= GUIDE_PARTS], [[200, 429, 429], true])
+})
+
+test('the daily budget: a stopped request keeps its reserve, one that was turned away costs nothing', async t => {
+  const { db } = await setup(t)
+  const cost = async (error: Error) => {
+    const client = { beta: { messages: { stream: () => ({ on() { return this }, finalMessage: async () => { throw error } }) } } } as unknown as Anthropic
+    await assert.rejects(new Ai(db, claude(), 5, client).stream('chat', { max_tokens: 10, messages: [] }))
+    return (await db.query<{ cost_usd: number }>('SELECT cost_usd FROM ai_usage ORDER BY id DESC LIMIT 1'))[0]!.cost_usd
+  }
+  assert.deepEqual([await cost(new Anthropic.APIUserAbortError()), await cost(new Error('network'))], [0.2, 0])
 })
 
 test('mock interview: reply is stored, a failed turn is not, the scorecard updates progress', async t => {

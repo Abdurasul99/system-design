@@ -35,12 +35,15 @@ const GUIDE_FOCUS: Record<Question['category'], string> = {
 export async function createGuide(ai: Ai, question: Question, lang: Lang, signal?: AbortSignal): Promise<Guide> {
   const { scene, frames, code, ...words } = guideSchema.shape
   const shapes: z.ZodRawShape[] = question.category === 'coding' ? [{ frames, code }, { scene }, words] : [{ scene }, { code, ...words }]
+  // Together, so that the budget never ends between two parts.
+  const reserved = await ai.reserve('guide', {}, shapes.length)
   // When one part fails, the others are not paid for any further.
   const failed = new AbortController()
-  const parts = await Promise.all(shapes.map(async shape => {
+  const parts = await Promise.all(shapes.map(async (shape, index) => {
     try {
       const { data } = await ai.json('guide', z.object(shape), {
-        effort: 'medium',
+        // It is written once and read many times, so the model takes the time to check its numbers.
+        effort: 'high', reserved: reserved[index],
         system: `You prepare a candidate for an interview question. The page plays your scene as an animation, one step at a time, so each step must be understandable on its own.\n${SCENE_RULES}\n${PLAIN(lang)}\n${GUIDE_FOCUS[question.category]}\nSeveral people write the walkthrough at the same time. Your part is only: ${Object.keys(shape).join(', ')}. Aim at the standard, best known solution so that the parts fit together. Write briefly: texts outside scene, frames and code are at most 450 words altogether.`,
         prompt: describe(question),
       }, signal ? AbortSignal.any([signal, failed.signal]) : failed.signal)

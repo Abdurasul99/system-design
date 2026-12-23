@@ -154,7 +154,7 @@ function Quiz({ quiz: [question, options, correct, reason] }: { quiz: Lesson['qu
 /** Lessons about how much a system can take. */
 const WITH_LOAD_MODEL = [1, 3, 16, 18]
 const LOAD_INPUTS = [
-  ['Поступает в секунду|Incoming per second|초당 유입량', 5000, 500], ['Один обработчик в секунду|Per worker per second|워커당 초당 처리량', 1500, 400],
+  ['Поступает в секунду|Incoming per second|초당 유입량', 5000, 500], ['Один обработчик в секунду|One worker handles per second|워커당 초당 처리량', 1500, 400],
   ['Обработчики|Workers|워커 수', 20, 1], ['Байт на событие|Bytes per event|이벤트당 바이트', 2000, 200],
 ] as const
 
@@ -166,7 +166,7 @@ function LoadModel() {
   const [values, setValues] = useState<number[]>(LOAD_INPUTS.map(entry => entry[2]))
   const result = loadEstimate(...values as [number, number, number, number])
   return (
-    <details className="panel"><summary>{t('Модель нагрузки: подвигай числа|Load model: move the numbers|부하 모델: 숫자를 바꿔보세요')}</summary>
+    <details className="panel"><summary>{t('Модель нагрузки: подвигай числа|Load model: try your own numbers|부하 모델: 숫자를 바꿔보세요')}</summary>
       {LOAD_INPUTS.map(([label, max], index) => <label key={label} className="slider"><span>{t(label)} <b>{values[index]}</b></span><input type="range" min="1" max={max} value={values[index]} onChange={event => setValues(values.map((value, position) => (position === index ? Number(event.target.value) : value)))} /></label>)}
       <p>{t('Мощность|Capacity|처리 용량')}: <b>{result.capacity}/s</b>. {t('Очередь через минуту|Backlog after a minute|1분 뒤 대기량')}: <b>{result.backlog}</b>. {t('Данных в сутки|Data per day|하루 데이터')}: <b>{result.gigabytes} GB</b>.</p>
     </details>
@@ -179,7 +179,7 @@ function Algorithms({ selected }: { selected: string | undefined }) {
   return (
     <>
       <h1>{t('Приёмы для кодинга|Coding techniques|코딩 기법')}</h1>
-      <p className="lead">{t('Большинство задач решается одним из этих приёмов. Смотри, как меняются данные на каждом шаге.|Most tasks yield to one of these techniques. Watch the data change at every step.|대부분의 문제는 이 기법들로 풀립니다. 단계마다 데이터가 어떻게 바뀌는지 보세요.')}</p>
+      <p className="lead">{t('Большинство задач решается одним из этих приёмов. Смотри, как меняются данные на каждом шаге.|Most problems can be solved with one of these techniques. Watch the data change at every step.|대부분의 문제는 이 기법들로 풀립니다. 단계마다 데이터가 어떻게 바뀌는지 보세요.')}</p>
       <Strip className="chips" label={t('Алгоритмы|Algorithms|알고리즘')}>{PATTERNS.map(entry => <a key={entry.id} href={`#/learn/algorithms/${entry.id}`} aria-current={entry === pattern ? 'true' : undefined}>{t(entry.name)}</a>)}</Strip>
       <h2>{t(pattern.name)}</h2>
       <PatternView key={pattern.id} pattern={pattern} />
@@ -242,7 +242,7 @@ function Glossary() {
   const plain = PLAIN.map(entry => { const [term = '', ...rest] = t(entry.text).split(': '); return [term, rest.join(': ')] as const })
   const exact = (dictionary as string[][]).map(entry => [entry[0]!, t(entry.slice(1))] as const)
   const match = (list: (readonly [string, string])[]) => list.filter(entry => entry.join(' ').toLowerCase().includes(query))
-  const groups = [[t('Простыми словами|In plain words|쉬운 설명'), match(plain)], [t('Коротко и точно|Short and exact|짧고 정확하게'), match(exact)]] as const
+  const groups = [[t('Простыми словами|In plain words|쉬운 설명'), match(plain)], [t('Коротко и точно|In short|짧고 정확하게'), match(exact)]] as const
   return (
     <>
       <h1>{t('Словарь|Glossary|용어 사전')}</h1>

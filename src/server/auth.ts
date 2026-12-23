@@ -8,6 +8,7 @@ export const OWNER_ID = 1
 export const SESSION_DAYS = 30
 const WINDOW_MINUTES = 15
 // Per login and address, so a stranger cannot easily lock the real person out; the other two stop distributed guessing.
+// Attempts that were already blocked do not count for the whole login: one address adds at most `pair` to it.
 const MAX_FAILURES = { pair: 5, address: 30, login: 50 }
 
 const derive = promisify<string, Buffer, number, object, Buffer>(scrypt)
@@ -54,8 +55,10 @@ export class Accounts {
     await this.db.query("DELETE FROM login_attempts WHERE at < now() - interval '1 day'")
     await this.db.query('INSERT INTO login_attempts (login, address) VALUES ($1, $2)', [login, address])
     const [tries] = await this.db.query<{ pair: number; address: number; login: number }>(`
-      SELECT count(*) FILTER (WHERE login = $1 AND address = $2)::int AS pair, count(*) FILTER (WHERE address = $2)::int AS address, count(*) FILTER (WHERE login = $1)::int AS login
-      FROM login_attempts WHERE (login = $1 OR address = $2) AND at > now() - $3 * interval '1 minute'`, [login, address, WINDOW_MINUTES])
+      WITH recent AS (SELECT login, address FROM login_attempts WHERE (login = $1 OR address = $2) AND at > now() - $3 * interval '1 minute')
+      SELECT count(*) FILTER (WHERE login = $1 AND address = $2)::int AS pair, count(*) FILTER (WHERE address = $2)::int AS address,
+        (SELECT coalesce(sum(least(n, $4::int)), 0)::int FROM (SELECT count(*) AS n FROM recent WHERE login = $1 GROUP BY address) AS each_address) AS login
+      FROM recent`, [login, address, WINDOW_MINUTES, MAX_FAILURES.pair])
     if (tries!.pair > MAX_FAILURES.pair || tries!.address > MAX_FAILURES.address || tries!.login > MAX_FAILURES.login) return { error: 'too_many_attempts' }
     const [user] = await this.db.query<{ id: number; password_hash: string }>('SELECT id, password_hash FROM users WHERE login = $1 AND active', [login])
     if (!await matches(password, user?.password_hash ?? '') || !user) return { error: 'wrong_login' }

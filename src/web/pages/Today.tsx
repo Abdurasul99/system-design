@@ -3,7 +3,7 @@ import { DAY_MINUTES, localDay, planDay, type DayPlan, type Task } from '../../s
 import type { CompanySummary, Question, Target } from '../../shared/types.ts'
 import { api, errorCode, useApi } from '../api.ts'
 import { SystemWorld } from '../components/SystemWorld.tsx'
-import { formatDate, Icon, Logo, Notice } from '../components/ui.tsx'
+import { formatDate, Icon, Pass, Notice } from '../components/ui.tsx'
 import { LESSON_ORDER, LESSONS, lessonFor } from '../content/catalog.ts'
 import { CATEGORY_LABEL, useT } from '../i18n.tsx'
 import { loadLessons } from '../progress.ts'
@@ -37,7 +37,7 @@ export function Today() {
       <div className="band">
         <div className="title-row">
           <div className="target">
-            <Logo name={company} />
+            <span className="hung"><Pass name={company} /></span>
             <div><h1>{company}</h1>{position && <p className="lead">{position}</p>}</div>
           </div>
           <div className="target-side">
@@ -56,12 +56,12 @@ export function Today() {
         )}
       </div>
       {questions.data && (plan.phase === 'today' || plan.phase === 'eve') && <Calm phase={plan.phase} />}
-      {questions.data && plan.phase === 'passed' && <div className="day-end"><h2>{t('Дата интервью прошла|The interview date has passed|면접 날짜가 지났습니다')}</h2><p>{t('Прошло хорошо или нет, это опыт. Поставь новую дату или другую компанию, и план обновится.|Whatever the result, it is experience. Set a new date or another company to refresh the plan.|결과가 어떻든 경험입니다. 새 날짜나 다른 회사를 정하면 계획이 갱신됩니다.')}</p></div>}
+      {questions.data && plan.phase === 'passed' && <div className="day-end"><h2>{t('Дата интервью прошла|The interview date has passed|면접 날짜가 지났습니다')}</h2><p>{t('Прошло хорошо или нет, это опыт. Поставь новую дату или другую компанию, и план обновится.|Whatever the result, it was good experience. Set a new date or company and the plan will update.|결과가 어떻든 경험입니다. 새 날짜나 다른 회사를 정하면 계획이 갱신됩니다.')}</p></div>}
       {questions.data && plan.tasks.length > 0 && <Day plan={plan} />}
       {questions.data && plan.phase === 'learn' && plan.tasks.length > 0 && plan.tasks.every(task => task.done) && (
         <div className="day-end">
           <h2>{t('На сегодня всё|Done for today|오늘은 끝났습니다')}</h2>
-          <p>{t('Отдохни: пройденное укладывается в голове именно в перерыве. Повторение само придёт в нужный день.|Rest: this is when it settles in your head. Reviews will come back on the right day.|쉬세요. 쉬는 동안 머릿속에 정리됩니다. 복습은 알맞은 날에 다시 나옵니다.')}</p>
+          <p>{t('Отдохни: пройденное укладывается в голове именно в перерыве. Повторение само придёт в нужный день.|Take a rest: that is when things sink in. Reviews will come up on the right day.|쉬세요. 쉬는 동안 머릿속에 정리됩니다. 복습은 알맞은 날에 다시 나옵니다.')}</p>
           {plan.pace.unseen > 0 && <button className="secondary" onClick={more}>{t(`Есть силы, ещё ${MORE_MINUTES} минут|I can do ${MORE_MINUTES} more minutes|${MORE_MINUTES}분 더 할 수 있어요`)}</button>}
         </div>
       )}
@@ -78,7 +78,7 @@ function Countdown({ plan, date }: { plan: DayPlan; date: string | null }) {
   if (!date || plan.daysLeft === null || plan.phase === 'passed') return null
   const days = plan.daysLeft
   const word = lang === 'ru' ? (days % 10 === 1 && days % 100 !== 11 ? 'день' : [2, 3, 4].includes(days % 10) && ![12, 13, 14].includes(days % 100) ? 'дня' : 'дней') : lang === 'en' ? (days === 1 ? 'day' : 'days') : '일'
-  return <p className="countdown">{days === 0 ? <b>{t('Сегодня|Today|오늘')}</b> : <b>{days}<small> {word}</small></b>}<span>{t('до интервью|to the interview|면접까지')}, {new Date(`${date}T12:00:00`).toLocaleDateString(lang, { day: 'numeric', month: 'long' })}</span></p>
+  return <p className="countdown">{days === 0 ? <b>{t('Сегодня|Today|오늘')}</b> : <b>{days}<small> {word}</small></b>}<span>{t('до интервью|until the interview|면접까지')}, <span className="nowrap">{new Date(`${date}T12:00:00`).toLocaleDateString(lang, { day: 'numeric', month: 'long' })}</span></span></p>
 }
 
 const KIND = { lesson: 'Урок с анимацией|Animated lesson|애니메이션 학습', review: 'Повторение|Review|복습' }
@@ -115,24 +115,24 @@ function Day({ plan }: { plan: DayPlan }) {
           )
         })}
       </ol>
-      {plan.postponed > 0 && <p className="muted">{t(`Повторений отложено на другие дни: ${plan.postponed}. Сегодняшнего времени на них не хватит, и это нормально.|Reviews moved to other days: ${plan.postponed}. They do not fit into today, and that is fine.|다른 날로 옮긴 복습: ${plan.postponed}개. 오늘 다 하지 않아도 괜찮습니다.`)}</p>}
+      {plan.postponed > 0 && <p className="muted">{t(`Повторений отложено на другие дни: ${plan.postponed}. Сегодняшнего времени на них не хватит, и это нормально.|Reviews moved to other days: ${plan.postponed}. There is no time for them today, and that is fine.|다른 날로 옮긴 복습: ${plan.postponed}개. 오늘 다 하지 않아도 괜찮습니다.`)}</p>}
     </section>
   )
 }
 
 const CALM = {
   eve: ['Завтра интервью. Сегодня только спокойное|The interview is tomorrow. Keep today calm|내일이 면접입니다. 오늘은 차분하게', [
-    'Повтори две-три задачи, которые уже решал. Новых не бери.|Repeat two or three tasks you have already solved. Take no new ones.|이미 풀어 본 문제 두세 개만 복습하고 새 문제는 보지 마세요.',
-    'Расскажи о себе вслух за две минуты.|Tell your story out loud in two minutes.|2분 안에 자기소개를 소리 내어 해 보세요.',
+    'Повтори две-три задачи, которые уже решал. Новых не бери.|Redo two or three problems you have already solved. No new ones.|이미 풀어 본 문제 두세 개만 복습하고 새 문제는 보지 마세요.',
+    'Расскажи о себе вслух за две минуты.|Introduce yourself out loud in two minutes.|2분 안에 자기소개를 소리 내어 해 보세요.',
     'Запиши три вопроса, которые задашь интервьюеру.|Write down three questions for the interviewer.|면접관에게 물어볼 질문 세 개를 적으세요.',
     'Проверь камеру, микрофон и ссылку на встречу.|Check the camera, the microphone and the meeting link.|카메라, 마이크, 회의 링크를 확인하세요.',
-    'Ложись вовремя. Сон поможет больше, чем ещё одна задача.|Go to bed on time. Sleep helps more than one more task.|제시간에 주무세요. 문제 하나보다 잠이 더 도움이 됩니다.',
+    'Ложись вовремя. Сон поможет больше, чем ещё одна задача.|Go to bed on time. Sleep helps more than one more problem.|제시간에 주무세요. 문제 하나보다 잠이 더 도움이 됩니다.',
   ]],
   today: ['Интервью сегодня. Ты готов|The interview is today. You are ready|오늘이 면접입니다. 준비됐어요', [
     'Поешь и налей воды.|Eat something and pour a glass of water.|식사하고 물을 준비하세요.',
-    'За 15 минут открой ссылку и проверь звук.|Open the link 15 minutes early and check the sound.|15분 전에 링크를 열고 소리를 확인하세요.',
+    'За 15 минут открой ссылку и проверь звук.|Open the link 15 minutes early and check your sound.|15분 전에 링크를 열고 소리를 확인하세요.',
     'Положи рядом лист и ручку.|Put paper and a pen next to you.|종이와 펜을 옆에 두세요.',
-    'Первые пять минут задавай вопросы, а не решай.|Ask questions for the first five minutes, do not solve yet.|처음 5분은 풀지 말고 질문하세요.',
+    'Первые пять минут задавай вопросы, а не решай.|Spend the first five minutes asking questions, not solving.|처음 5분은 풀지 말고 질문하세요.',
     'Застрял? Скажи вслух, что уже знаешь и что проверяешь.|Stuck? Say out loud what you know and what you are checking.|막혔나요? 아는 것과 확인 중인 것을 말로 하세요.',
   ]],
 } as const
@@ -151,13 +151,13 @@ function Way({ plan, date, company, minutes }: { plan: DayPlan; date: string | n
   const { t, lang } = useT()
   const { unseen, reachable, days } = plan.pace
   const finish = new Date(Date.now() + days * 86_400_000).toLocaleDateString(lang, { day: 'numeric', month: 'long' })
-  const pace = plan.phase !== 'learn' ? '' : unseen === 0 ? t('Новых вопросов не осталось: теперь только повторение.|No new questions left: from now on only reviews.|새 질문이 없습니다. 이제 복습만 하면 됩니다.')
-    : !date ? t(`По ${minutes} минут в день ты пройдёшь все вопросы к ${finish}.|At ${minutes} minutes a day you finish all questions by ${finish}.|하루 ${minutes}분이면 ${finish}까지 모든 질문을 끝냅니다.`)
+  const pace = plan.phase !== 'learn' ? '' : unseen === 0 ? t('Новых вопросов не осталось: теперь только повторение.|No new questions left: only reviews from now on.|새 질문이 없습니다. 이제 복습만 하면 됩니다.')
+    : !date ? t(`По ${minutes} минут в день ты пройдёшь все вопросы к ${finish}.|At ${minutes} minutes a day you will finish all the questions by ${finish}.|하루 ${minutes}분이면 ${finish}까지 모든 질문을 끝냅니다.`)
       : reachable >= unseen ? t(`По ${minutes} минут в день успеешь всё, и ещё останется запас.|At ${minutes} minutes a day you will finish everything with time to spare.|하루 ${minutes}분이면 여유 있게 모두 끝낼 수 있습니다.`)
         : t(`По ${minutes} минут в день до интервью успеешь новых вопросов: ${reachable} из ${unseen}. Сначала идут самые частые, поэтому этого хватит на главное.|At ${minutes} minutes a day you will get through ${reachable} of ${unseen} new questions. The most frequent come first, so the main ones are covered.|하루 ${minutes}분이면 새 질문 ${unseen}개 중 ${reachable}개를 봅니다. 자주 나오는 것부터라 핵심은 챙길 수 있습니다.`)
   return (
     <section className="way-to">
-      <h2>{t('Весь путь|The whole way|전체 진행')}</h2>
+      <h2>{t('Весь путь|Your progress|전체 진행')}</h2>
       {pace && <p>{pace}</p>}
       <ol>
         {plan.readiness.map(entry => (
@@ -169,7 +169,7 @@ function Way({ plan, date, company, minutes }: { plan: DayPlan; date: string | n
           </li>
         ))}
       </ol>
-      <p className="muted">{t('Число: сколько вопросов ты уже разобрал. Тёмная дуга: сколько из них решил и при повторении.|The number: questions you have worked through. The dark arc: how many of them you also solved on review.|숫자는 풀어 본 질문 수, 진한 호는 복습에서도 푼 질문입니다.')}</p>
+      <p className="muted">{t('Число: сколько вопросов ты уже разобрал. Тёмная дуга: сколько из них решил и при повторении.|The number shows how many questions you have worked through. The dark arc shows how many of them you also solved on review.|숫자는 풀어 본 질문 수, 진한 호는 복습에서도 푼 질문입니다.')}</p>
       <div className="links"><a className="button secondary" href={`#/companies/${encodeURIComponent(company)}`}><Icon name="building" />{t(`Всё о ${company}|All about ${company}|${company} 살펴보기`)}</a></div>
     </section>
   )
@@ -194,7 +194,7 @@ function Welcome({ onSaved }: { onSaved: () => void }) {
       <div className={`band welcome ${company ? 'chosen' : ''}`}>
         <div>
           <h1 className="hero">{company ? t(`Готовимся к ${company}|Preparing for ${company}|${company} 면접 준비`) : t('К какому интервью готовимся?|Which interview are you preparing for?|어떤 면접을 준비하나요?')}</h1>
-          <p className="lead">{company ? t('Скажи, на какую позицию, когда интервью и сколько минут в день у тебя есть.|Tell us the position, the date and how many minutes a day you have.|직무, 날짜, 하루에 쓸 수 있는 시간을 알려 주세요.') : t('Выбери компанию. Покажем, что там спрашивают, и разложим подготовку по дням.|Choose a company. We show what it asks and spread the preparation over your days.|회사를 고르세요. 무엇을 묻는지 보여주고 준비를 날짜별로 나눠 드립니다.')}</p>
+          <p className="lead">{company ? t('Скажи, на какую позицию, когда интервью и сколько минут в день у тебя есть.|Tell us the position, the date and how many minutes a day you have.|직무, 날짜, 하루에 쓸 수 있는 시간을 알려 주세요.') : t('Выбери компанию. Покажем, что там спрашивают, и разложим подготовку по дням.|Choose a company. We will show what it asks and spread the preparation over the days you have.|회사를 고르세요. 무엇을 묻는지 보여주고 준비를 날짜별로 나눠 드립니다.')}</p>
         </div>
         <SystemWorld />
       </div>
@@ -229,7 +229,7 @@ export function TargetForm({ initial, onSaved, onCancel }: { initial: Target; on
       <div className="form-end">
         <button className="primary">{t('Составить план|Build my plan|계획 만들기')}</button>
         {onCancel && <button type="button" className="secondary" onClick={onCancel}>{t('Отмена|Cancel|취소')}</button>}
-        <span className="muted">{t('Дату и уровень можно добавить позже.|The date and level can be added later.|날짜와 레벨은 나중에 추가해도 됩니다.')}</span>
+        <span className="muted">{t('Дату и уровень можно добавить позже.|You can add the date and level later.|날짜와 레벨은 나중에 추가해도 됩니다.')}</span>
       </div>
       <datalist id="companies">{companies.data?.map(entry => <option key={entry.name} value={entry.name} />)}</datalist>
       <Notice code={error} />

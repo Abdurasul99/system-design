@@ -16,7 +16,7 @@ export interface Stepper {
 /** Opens the assistant with a question about what is on the screen. Null inside the assistant itself. */
 export const AskContext = createContext<((question: string, about: string) => void) | null>(null)
 
-const MAIN = { pause: 'Пауза|Pause|일시 정지', play: 'Запустить|Play|재생', next: 'Дальше|Next|다음', again: 'Повторить|Replay|다시 보기', wait: 'Рисую дальше…|Drawing on…|계속 그리는 중…' }
+const MAIN = { pause: 'Пауза|Pause|일시 정지', play: 'Запустить|Play|재생', next: 'Дальше|Next|다음', again: 'Повторить|Replay|다시 보기', wait: 'Рисую дальше…|Still drawing…|계속 그리는 중…' }
 
 export function useStepper(count: number, stepMs: number): Stepper {
   const [step, setStep] = useState(0)
@@ -62,7 +62,7 @@ export function Player({ stepper, stage, title, text, topic }: { stepper: Steppe
       <div className="explain" aria-live={playing ? 'off' : 'polite'}>
         <span className="number">{step + 1}</span>
         <div key={step}>{title && <p className="player-title">{title}</p>}<Explain text={text} />
-          {ask && <button className="unclear" onClick={() => ask(t(`Не понял. Объясни проще: ${name}|I do not get it. Explain it more simply: ${name}|이해가 안 돼요. 더 쉽게 설명해 주세요: ${name}`), `${name}\n${text}`)}><Icon name="spark" />{t('Не понял? Объяснить проще|Not clear? Explain it simply|어렵나요? 더 쉽게 설명')}</button>}
+          {ask && <button className="unclear" onClick={() => ask(t(`Не понял. Объясни проще: ${name}|I don’t get it. Explain it more simply: ${name}|이해가 안 돼요. 더 쉽게 설명해 주세요: ${name}`), `${name}\n${text}`)}><Icon name="spark" />{t('Не понял? Объяснить проще|Not clear? Explain it more simply|어렵나요? 더 쉽게 설명')}</button>}
         </div>
       </div>
     </section>

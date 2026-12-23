@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { countPatterns, PATTERNS } from '../../shared/patterns.ts'
 import type { CompanyBrief, CompanySummary, Question, Target } from '../../shared/types.ts'
 import { useApi } from '../api.ts'
-import { formatDate, Icon, Logo, Notice } from '../components/ui.tsx'
+import { formatDate, Icon, Logo, Notice, Pass } from '../components/ui.tsx'
 import { CASES } from '../content/catalog.ts'
 import { directory } from '../content/companies.js'
 import { useT } from '../i18n.tsx'
@@ -50,24 +50,24 @@ export function CompanyFinder({ onPick }: { onPick?: (name: string) => void }) {
       <label className="search big"><Icon name="search" /><input type="search" value={text} maxLength={80} aria-label={t('Название компании|Company name|회사 이름')} placeholder={t('Название: Amazon, Toss, Stripe…|Name: Amazon, Toss, Stripe…|이름: Amazon, Toss, Stripe…')}
         onChange={event => { setText(event.target.value); setAll(false) }} onKeyDown={event => { if (event.key !== 'Enter') return; event.preventDefault(); const name = found[0]?.name ?? text.trim(); if (text.trim() && list.length) choose(name) }} /></label>
       <Notice code={companies.error} />
-      {text.trim() && !exact && wrap(text.trim(), 'unknown-company', <><Icon name="spark" /><span><b>{text.trim()}</b> {onPick ? t('выбрать эту компанию|choose this company|이 회사 선택') : t('нет в списке: ИИ поищет вопросы в интернете|is not in the list: the AI will look for its questions|목록에 없음: AI가 질문을 찾습니다')}</span></>)}
+      {text.trim() && !exact && wrap(text.trim(), 'unknown-company', <><Icon name="spark" /><span><b>{text.trim()}</b> {onPick ? t('выбрать эту компанию|choose this company|이 회사 선택') : t('нет в списке: ИИ поищет вопросы в интернете|is not in the list: the AI will search for its questions|목록에 없음: AI가 질문을 찾습니다')}</span></>)}
       {known.length > 0 && (
         <div className="company-cards">
           {known.slice(0, all || text ? undefined : onPick ? 12 : SHORT).map(entry => wrap(entry.name, 'company-card', <>
-            <Logo name={entry.name} />
+            <Pass name={entry.name} />
             <span className="company-card-name"><strong>{entry.name}</strong>
-              <span>{entry.stored ? t(`Вопросов: ${entry.stored.total}|Questions: ${entry.stored.total}|질문 ${entry.stored.total}개`) : t('Есть разбор интервью|A worked interview case|면접 사례 있음')}{entry.stored?.latest && <>, {formatDate(entry.stored.latest.slice(0, 7), lang)}</>}</span></span>
+              <span>{entry.stored ? t(`Вопросов: ${entry.stored.total}|Questions: ${entry.stored.total}|질문 ${entry.stored.total}개`) : t('Есть разбор интервью|Animated case|면접 사례 있음')}{entry.stored?.latest && <>, <span className="nowrap">{formatDate(entry.stored.latest.slice(0, 7), lang)}</span></>}</span></span>
             {entry.stored && entry.stored.patterns.length > 0 && <span className="company-card-patterns">{entry.stored.patterns.map(id => <span key={id}>{t(labelOf(id))}</span>)}</span>}
           </>))}
         </div>
       )}
       {!onPick && others.length > 0 && (text || all) && (
         <section>
-          <h2>{t('Вопросов пока нет, но их найдёт ИИ|No questions yet, the AI can find them|아직 질문이 없지만 AI가 찾을 수 있습니다')}</h2>
-          <div className="company-names">{others.slice(0, all ? undefined : SHORT).map(entry => wrap(entry.name, '', entry.name))}</div>
+          <h2>{t('Вопросов пока нет, но их найдёт ИИ|No questions yet, but the AI can find some|아직 질문이 없지만 AI가 찾을 수 있습니다')}</h2>
+          <div className="company-names">{others.slice(0, all ? undefined : SHORT).map(entry => wrap(entry.name, '', <><Logo name={entry.name} />{entry.name}</>))}</div>
         </section>
       )}
-      {onPick && text && others.length > 0 && <div className="company-names">{others.slice(0, 12).map(entry => wrap(entry.name, '', entry.name))}</div>}
+      {onPick && text && others.length > 0 && <div className="company-names">{others.slice(0, 12).map(entry => wrap(entry.name, '', <><Logo name={entry.name} />{entry.name}</>))}</div>}
       {!all && list.length > 0 && (onPick ? !text && known.length > 12 : (text ? others.length > SHORT : true)) && <button type="button" className="secondary" onClick={() => setAll(true)}>{t(`Показать все: ${onPick ? known.length : found.length}|Show all: ${onPick ? known.length : found.length}|모두 보기: ${onPick ? known.length : found.length}`)}</button>}
     </div>
   )
@@ -79,7 +79,7 @@ export function Companies() {
     <>
       <div className="band">
         <h1>{t('Найди свою компанию|Find your company|회사 찾기')}</h1>
-        <p className="lead">{t('Посмотри, что там спрашивают и как проходит интервью, и собери план подготовки.|See what they ask, how the interview goes, and build your plan.|무엇을 묻고 어떻게 진행되는지 보고 준비 계획을 세우세요.')}</p>
+        <p className="lead">{t('Посмотри, что там спрашивают и как проходит интервью, и собери план подготовки.|See what they ask and how the interview goes, then build your plan.|무엇을 묻고 어떻게 진행되는지 보고 준비 계획을 세우세요.')}</p>
       </div>
       <CompanyFinder />
     </>
@@ -109,7 +109,7 @@ export function CompanyPage({ name }: { name: string }) {
         <a className="back" href="#/companies">← {t('Все компании|All companies|모든 회사')}</a>
         <div className="title-row">
           <div className="target">
-            <Logo name={title} />
+            <Pass name={title} />
             <div><h1>{title}</h1><p className="lead">{all.length ? <>{t(`Вопросов: ${all.length}|Questions: ${all.length}|질문 ${all.length}개`)}{newest[0]?.lastReportedAt && <>, {t('последний|latest|최근')}: {formatDate(newest[0].lastReportedAt, lang)}</>}</> : t('Вопросов пока нет|No questions yet|아직 질문 없음')}</p></div>
           </div>
           {!preparing && (mine
@@ -122,7 +122,7 @@ export function CompanyPage({ name }: { name: string }) {
       {questions.data && all.length === 0 && search}
       {patterns.length > 0 && (
         <section>
-          <h2>{t('Что спрашивают чаще всего|What they ask most|가장 자주 묻는 것')}</h2>
+          <h2>{t('Что спрашивают чаще всего|Asked most often|가장 자주 묻는 것')}</h2>
           <ul className="bars">{patterns.map(pattern => (
             <li key={pattern.id}><a href={`#/questions?${query}&months=0&pattern=${pattern.id}`}><span>{t(pattern.label)}</span><i style={{ width: `${(pattern.count / patterns[0]!.count) * 100}%` }} /><b>{pattern.count}</b></a></li>
           ))}</ul>
@@ -138,7 +138,7 @@ export function CompanyPage({ name }: { name: string }) {
       )}
       {cases.length > 0 && (
         <section>
-          <h2>{t('Разбор с анимацией|Worked through with an animation|애니메이션 풀이')}</h2>
+          <h2>{t('Разбор с анимацией|Animated walkthrough|애니메이션 풀이')}</h2>
           <div className="links">{cases.map(entry => <a key={entry.index} className="button secondary" href={`#/learn/cases/${entry.index}`}><Icon name="play" />{t(entry.question)}</a>)}</div>
         </section>
       )}

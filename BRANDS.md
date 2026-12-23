@@ -26,3 +26,10 @@ These marks identify the companies discussed in the learning materials. All trad
 - [PhonePe](https://github.com/simple-icons/simple-icons/blob/develop/icons/phonepe.svg)
 - [Razorpay](https://github.com/simple-icons/simple-icons/blob/develop/icons/razorpay.svg)
 - [Coinbase](https://github.com/simple-icons/simple-icons/blob/develop/icons/coinbase.svg)
+- [Capital One](https://commons.wikimedia.org/wiki/File:Capital_One_logo.svg)
+- [Coupang](https://commons.wikimedia.org/wiki/File:Coupang_logo.svg)
+- [Whatnot](https://github.com/homarr-labs/dashboard-icons/blob/main/svg/whatnot.svg)
+- From [Simple Icons](https://github.com/simple-icons/simple-icons/tree/develop/icons): Adobe, Airbnb, AMD, American Express, Apple, Atlassian, Block, Booking.com, ByteDance, Cisco, Cloudflare, Datadog, Dell, Discord, Dropbox, eBay, Expedia, GitHub, Goldman Sachs, Grab, HP, IBM, Instacart, Intel, Intuit, Kakao, LINE, Lyft, MongoDB, Naver, Palantir, Pinterest, Qualcomm, Reddit, Robinhood, Roblox, Salesforce, Samsung, Shopify, Snap, Snowflake, Spotify, Target, Tesla, TikTok, Twitch, Uber, Walmart, Yandex, Zoom.
+- Mastercard: two circles drawn here.
+
+The signs are recolored to stand on a label in the colour of the brand. They are in `src/web/content/brands.ts`.

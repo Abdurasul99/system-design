@@ -7,14 +7,24 @@ import { Ai, AiError, claude, toAiError } from '../../src/server/ai/client.ts'
 import { interviewerTurn, scoreMock } from '../../src/server/ai/coach.ts'
 import type { Db } from '../../src/server/db.ts'
 import type { Question } from '../../src/shared/types.ts'
-import { fakeClient, text } from '../helpers.ts'
+import { fakeClient, text, usage } from '../helpers.ts'
 
 /** A database that only knows how much was spent. */
 function setup(t: TestContext, replies: Parameters<typeof fakeClient>[0], spent = { all: 0, own: 0 }, ownLimit: number | null = null) {
-  const query = t.mock.fn(async (sql: string) => (sql.startsWith('SELECT') ? [spent] : []))
+  const query = t.mock.fn(async (sql: string, _values?: unknown[]) => (sql.startsWith('INSERT') ? [{ id: 1 }] : [spent]))
+  const db = { query, transaction: (work: (tx: unknown) => unknown) => work({ query }) } as unknown as Db
   const { client, requests } = fakeClient(replies)
-  return { ai: new Ai({ query } as unknown as Db, claude(), 5, client, { id: 7, dailyBudgetUsd: ownLimit }), query, requests }
+  const create = (own: Anthropic) => new Ai(db, claude(), 5, own, { id: 7, dailyBudgetUsd: ownLimit })
+  /** What was written into the table of costs, in order: first the reserve, then what it really was. */
+  const written = (start: 'INSERT' | 'UPDATE') => query.mock.calls.filter(call => call.arguments[0].startsWith(start)).map(call => call.arguments[1]!)
+  const finalCost = () => {
+    const last = query.mock.calls.at(-1)!.arguments, cost = last[1]![2] as number
+    return last[0].includes('greatest') ? Math.max(cost, written('INSERT')[0]![2] as number) : cost
+  }
+  return { ai: create(client), create, written, finalCost, requests }
 }
+/** A model that breaks off: before the first word when there is no `begun`. */
+const breaksOff = (error: Error, begun?: object) => ({ beta: { messages: { stream: () => ({ on() { return this }, currentMessage: begun, finalMessage: async () => { throw error } }) } } }) as unknown as Anthropic
 const question = { company: 'Uber', category: 'coding', title: 'Islands', prompt: 'Count them', roles: ['Backend'], levels: [] } as unknown as Question
 const has = (code: string) => (error: unknown) => error instanceof AiError && error.code === code
 const schema = z.object({ ok: z.boolean() })
@@ -23,13 +33,31 @@ const ask = { system: 's', prompt: 'p', effort: 'low' as const }
 describe('AI client with a mocked model', () => {
   test('every answer is paid for by the right account', async t => {
     // Arrange
-    const { ai, query } = setup(t, [text('hi')])
+    const { ai, written } = setup(t, [text('hi')])
     // Act
     await ai.stream('mock', { max_tokens: 10, messages: [] })
     // Assert
-    const insert = query.mock.calls.find(call => call.arguments[0].startsWith('INSERT'))!.arguments as unknown as [string, unknown[]]
-    assert.deepEqual([insert[1][0], insert[1][2], insert[1][4]], ['mock', 0.034, 7])
+    const [reserve] = written('INSERT')
+    assert.deepEqual([reserve![0], reserve![4], written('UPDATE')], ['mock', 7, [[1, 'claude-opus-5-6', 0.034]]])
   })
+
+  const letters = { usage: { ...usage, output_tokens: 1 }, content: [{ type: 'text', text: 'a'.repeat(90_000) }] }
+  for (const [name, error, begun, least, most] of [
+    ['stopped before the first word', new Anthropic.APIUserAbortError(), undefined, 0.1, 0.5],
+    ['stopped after a long answer', new Anthropic.APIUserAbortError(), letters, 0.6, 1],
+    ['cut off by the network in the middle', new Error('terminated'), letters, 0.6, 1],
+    ['refused by the service', Anthropic.APIError.generate(429, {}, 'slow down', new Headers()), undefined, 0, 0],
+  ] as const) {
+    test(`a request ${name} costs between $${least} and $${most}`, async t => {
+      // Arrange
+      const { create, finalCost } = setup(t, [])
+      // Act
+      await assert.rejects(create(breaksOff(error, begun)).stream('chat', { max_tokens: 10, messages: [] }))
+      // Assert
+      const cost = finalCost()
+      assert.ok(cost >= least && cost <= most, `cost ${cost}`)
+    })
+  }
 
   for (const [name, spent, own] of [['the site', { all: 5, own: 0 }, null], ['the account', { all: 1, own: 1 }, 1]] as const) {
     test(`nothing is sent when ${name} has reached its limit`, async t => {
@@ -46,12 +74,12 @@ describe('AI client with a mocked model', () => {
   for (const [reason, code] of [['refusal', 'refused'], ['max_tokens', 'incomplete'], ['schema_enforcement_failed', 'incomplete']] as const) {
     test(`stop reason "${reason}" is reported as "${code}" and still paid for`, async t => {
       // Arrange
-      const { ai, query } = setup(t, [{ content: [], stop_reason: reason }])
+      const { ai, written } = setup(t, [{ content: [], stop_reason: reason }])
       // Act
       const call = ai.stream('mock', { max_tokens: 10, messages: [] })
       // Assert
       await assert.rejects(call, has(code))
-      assert.ok(query.mock.calls.some(call => call.arguments[0].startsWith('INSERT')))
+      assert.equal(written('UPDATE').at(-1)![2], 0.034)
     })
   }
 

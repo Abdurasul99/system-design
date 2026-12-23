@@ -16,10 +16,10 @@ export function PracticeList() {
     <>
       <div className="band">
       <h1>{t('Тренировки|Mock interviews|모의 면접')}</h1>
-      <p className="lead">{t('ИИ ведёт интервью как настоящий инженер: задаёт вопросы, спорит, просит числа. В конце ставит оценку и говорит, что исправить.|The AI runs a realistic interview: it asks, challenges and wants numbers. At the end it scores you and says what to fix.|AI가 실제 면접관처럼 질문하고 반박하며 수치를 요구합니다. 끝나면 점수와 개선점을 알려줍니다.')}</p>
+      <p className="lead">{t('ИИ ведёт интервью как настоящий инженер: задаёт вопросы, спорит, просит числа. В конце ставит оценку и говорит, что исправить.|The AI runs a realistic interview: it asks questions, pushes back and wants numbers. At the end it scores you and tells you what to fix.|AI가 실제 면접관처럼 질문하고 반박하며 수치를 요구합니다. 끝나면 점수와 개선점을 알려줍니다.')}</p>
       </div>
       <Notice code={error} />
-      {data?.length === 0 && <p className="empty action">{t('Тренировок ещё нет. Выбери вопрос и нажми «Пройти интервью с ИИ».|No sessions yet. Pick a question and press “Mock interview with AI”.|아직 기록이 없습니다. 질문을 고르고 "AI 모의 면접"을 누르세요.')} <a className="button primary" href="#/questions">{t('Открыть вопросы|Open questions|질문 열기')}</a></p>}
+      {data?.length === 0 && <p className="empty action">{t('Тренировок ещё нет. Выбери вопрос и нажми «Начать интервью».|No sessions yet. Pick a question and press “Start the interview.”|아직 기록이 없습니다. 질문을 고르고 "면접 시작" 버튼을 누르세요.')} <a className="button primary" href="#/questions">{t('Открыть вопросы|Browse questions|질문 열기')}</a></p>}
       <div className="cards">
         {data?.map(mock => (
           <a key={mock.id} className="card" href={`#/practice/${mock.id}`}>
@@ -56,7 +56,7 @@ export function Mock({ id }: { id: string }) {
   useEffect(() => { if (talking) bottom.current?.scrollIntoView({ block: 'end' }); else scrollTo(0, 0) }, [talking, count, pending?.reply])
   // The streamed copy is removed only after the saved messages have arrived.
   useEffect(() => { setPending(null) }, [count])
-  if (error === 'not_found') return <Missing href="#/practice" label="Открыть тренировки|Open mock interviews|모의 면접 열기" />
+  if (error === 'not_found') return <Missing href="#/practice" label="Открыть тренировки|Go to mock interviews|모의 면접 열기" />
   if (error) return <Notice code={error} />
   if (!mock) return null
   const playbook = playbookFor(mock.question.category)
@@ -103,7 +103,7 @@ export function Mock({ id }: { id: string }) {
             <div className="links">
               <button className="primary" disabled={busy || !draft.trim()}>{t('Ответить|Send|답변하기')}</button>
               <button type="button" className="secondary" disabled={busy} onClick={() => void send(t('Я застрял. Дай, пожалуйста, маленькую подсказку.|I am stuck. Please give me a small hint.|막혔습니다. 작은 힌트를 주세요.'))}>{t('Подсказка|Hint|힌트')}</button>
-              <button type="button" className="secondary" disabled={busy || count < 2} onClick={finish}>{scoring ? t('Считаю оценку…|Scoring…|채점 중…') : t('Закончить и получить оценку|Finish and get the score|끝내고 평가받기')}</button>
+              <button type="button" className="secondary" disabled={busy || count < 2} onClick={finish}>{scoring ? t('Считаю оценку…|Scoring…|채점 중…') : t('Закончить и получить оценку|Finish and get my score|끝내고 평가받기')}</button>
             </div>
           </form>
         )}

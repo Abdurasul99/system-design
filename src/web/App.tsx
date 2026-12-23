@@ -55,7 +55,7 @@ export function App() {
   const { parts, path, params } = useRoute()
   const [page = '', item, detail] = parts
   const t = (text: string) => pick(text, lang)
-  useEffect(() => { document.documentElement.lang = lang; saveLang(lang) }, [lang])
+  useEffect(() => { document.documentElement.lang = lang }, [lang])
   useEffect(() => { scrollTo(0, 0) }, [path])
   const section = NAV.find(([id]) => id === page)?.[2]
   useEffect(() => { document.title = me && section ? `${pick(section, lang)} | System Design Lab` : 'System Design Lab' }, [me, section, lang])
@@ -88,7 +88,7 @@ export function App() {
         {me && <nav className="main-nav">{NAV.map(([id, icon, label]) => <a key={id} href={`#/${id}`} aria-current={page === id ? 'page' : undefined}><Icon name={icon} /><span>{t(label)}</span></a>)}</nav>}
         {helper && <button ref={opener} className="ask-ai" aria-expanded={chat !== 'closed'} onClick={() => changeChat(chat === 'closed' ? 'small' : 'closed')}><Icon name="spark" /><span>{t('Спросить ИИ|Ask AI|AI에게 질문')}</span></button>}
         {me && <a className="account-link" href="#/account" aria-label={t('Аккаунт|Account|계정')} aria-current={page === 'account' ? 'page' : undefined}><Icon name="user" /><span>{me.login}</span></a>}
-        <div className="languages" role="group" aria-label={t('Язык|Language|언어')}>{LANGS.map(code => <button key={code} aria-pressed={lang === code} onClick={() => setLang(code)}>{{ ru: 'RU', en: 'EN', ko: '한' }[code]}</button>)}</div>
+        <div className="languages" role="group" aria-label={t('Язык|Language|언어')}>{LANGS.map(code => <button key={code} aria-pressed={lang === code} onClick={() => { setLang(code); saveLang(code) }}>{{ ru: 'RU', en: 'EN', ko: '한' }[code]}</button>)}</div>
       </header>
       <AskContext value={me ? ask : null}>
       <Safe key={path}>

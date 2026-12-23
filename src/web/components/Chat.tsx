@@ -22,8 +22,8 @@ const IDEAS = [
 ]
 const QUESTION_IDEAS = [
   'Объясни этот вопрос простыми словами|Explain this question in plain words|이 질문을 쉽게 설명해 줘',
-  'Нарисуй решение этого вопроса|Draw the solution of this question|이 질문의 풀이를 그려줘',
-  'Какие похожие вопросы есть в базе?|Which similar questions are stored?|비슷한 질문이 있나요?',
+  'Нарисуй решение этого вопроса|Draw the solution to this question|이 질문의 풀이를 그려줘',
+  'Какие похожие вопросы есть в базе?|Are there similar questions in the database?|비슷한 질문이 있나요?',
 ]
 /** What to draw on an empty canvas. */
 const TOPICS: [IconName, string][] = [
@@ -32,19 +32,19 @@ const TOPICS: [IconName, string][] = [
   ['search', 'Бинарный поиск|Binary search|이진 탐색'], ['key', 'LRU cache'], ['chart', 'Поиск в ширину (BFS)|Breadth-first search (BFS)|너비 우선 탐색(BFS)'], ['clock', 'Скользящее окно|Sliding window|슬라이딩 윈도우'],
 ]
 type Wish = [label: string, message: string]
-const SIMPLER: Wish = ['Проще|Simpler|더 쉽게', 'Нарисуй проще: меньше частей и простые числа|Draw it simpler: fewer parts and small numbers|더 쉽게 그려줘: 구성 요소는 적게, 숫자는 간단하게']
-const TEST: Wish = ['Проверь меня|Test me|나를 테스트해 줘', 'Проверь, понял ли я: задавай по одному вопросу|Check whether I got it: ask me one question at a time|내가 이해했는지 한 번에 하나씩 질문해 줘']
+const SIMPLER: Wish = ['Проще|Simpler|더 쉽게', 'Нарисуй проще: меньше частей и простые числа|Draw it more simply: fewer parts and small numbers|더 쉽게 그려줘: 구성 요소는 적게, 숫자는 간단하게']
+const TEST: Wish = ['Проверь меня|Test me|나를 테스트해 줘', 'Проверь, понял ли я: задавай по одному вопросу|Check that I understood: ask me one question at a time|내가 이해했는지 한 번에 하나씩 질문해 줘']
 const SYSTEM_WISHES: Wish[] = [
   SIMPLER,
   ['Подробнее|More detail|더 자세히', 'Нарисуй подробнее: что ещё есть в настоящей системе?|Draw it in more detail: what else does a real system have?|더 자세히 그려줘: 실제 시스템에는 무엇이 더 있어?'],
   ['Покажи аварию|Show a failure|장애 보여줘', 'Нарисуй, что будет при аварии и как система восстановится|Draw what happens in a failure and how the system recovers|장애가 나면 어떻게 되고 어떻게 복구되는지 그려줘'],
-  ['Нагрузка ×10|Load ×10|부하 10배', 'Нарисуй, что сломается первым, если нагрузка вырастет в 10 раз, и как это исправить|Draw what breaks first when the load grows ten times and how to fix it|부하가 10배가 되면 무엇이 먼저 무너지고 어떻게 고치는지 그려줘'],
+  ['Нагрузка ×10|Load ×10|부하 10배', 'Нарисуй, что сломается первым, если нагрузка вырастет в 10 раз, и как это исправить|Draw what breaks first when the load grows tenfold and how to fix it|부하가 10배가 되면 무엇이 먼저 무너지고 어떻게 고치는지 그려줘'],
   TEST,
 ]
 const ALGORITHM_WISHES: Wish[] = [
   SIMPLER,
-  ['Другой пример|Another example|다른 예시', 'Нарисуй тот же алгоритм на другом примере|Draw the same algorithm on another example|같은 알고리즘을 다른 예시로 그려줘'],
-  ['Покажи код|Show the code|코드 보여줘', 'Покажи код этого алгоритма на Python и его сложность|Show the Python code of this algorithm and its complexity|이 알고리즘의 Python 코드와 복잡도를 보여줘'],
+  ['Другой пример|Another example|다른 예시', 'Нарисуй тот же алгоритм на другом примере|Draw the same algorithm with another example|같은 알고리즘을 다른 예시로 그려줘'],
+  ['Покажи код|Show the code|코드 보여줘', 'Покажи код этого алгоритма на Python и его сложность|Show this algorithm in Python and explain its complexity|이 알고리즘의 Python 코드와 복잡도를 보여줘'],
   TEST,
 ]
 
@@ -133,7 +133,7 @@ export function Chat({ mode, setMode, questionId, asked }: Props) {
     field.current?.focus()
   }
   const resize = () => { keepSmall.current = mode === 'studio'; setMode(mode === 'studio' ? 'small' : 'studio') }
-  const aboutPart = (name: string) => void send(t(`Расскажи про «${name}» на этой схеме: зачем он нужен и что будет, если он сломается?|Tell me about “${name}” in this drawing: why is it there, and what happens when it breaks?|이 그림의 "${name}"에 대해 알려줘: 왜 필요하고, 고장 나면 어떻게 돼?`))
+  const aboutPart = (name: string) => void send(t(`Расскажи про «${name}» на этой схеме: зачем он нужен и что будет, если он сломается?|Tell me about “${name}” in this drawing: why is it there, and what happens if it breaks?|이 그림의 "${name}"에 대해 알려줘: 왜 필요하고, 고장 나면 어떻게 돼?`))
   const busy = pending !== null
   const wishes = canvas && (canvas.scene ? SYSTEM_WISHES : ALGORITHM_WISHES)
   const chips = (entries: Wish[]) => <div className="wishes">{entries.map(([label, message]) => <button key={label} disabled={busy} onClick={() => void send(t(message))}>{t(label)}</button>)}</div>
@@ -155,7 +155,7 @@ export function Chat({ mode, setMode, questionId, asked }: Props) {
           onClick={event => { if (!(event.target as Element).closest('a[href^="#"]')) return; if (phone) setMode('closed'); else if (studio) resize() }}>
           {state && messages.length === 0 && (
             <div className="helper-start">
-              <p>{t('Найду, что спрашивают компании, и нарисую, как всё устроено.|I find what companies ask and draw how things work.|회사들이 무엇을 묻는지 찾고, 어떻게 동작하는지 그려 드립니다.')}</p>
+              <p>{t('Найду, что спрашивают компании, и нарисую, как всё устроено.|I look up what companies ask and draw how things work.|회사들이 무엇을 묻는지 찾고, 어떻게 동작하는지 그려 드립니다.')}</p>
               {(questionId ? QUESTION_IDEAS : IDEAS).map(idea => <button key={idea} disabled={!state.configured} onClick={() => void send(t(idea))}>{t(idea)}</button>)}
             </div>
           )}
@@ -193,7 +193,7 @@ export function Chat({ mode, setMode, questionId, asked }: Props) {
             {drawings.length > 1
               ? <Strip group className="canvas-tabs" label={t('Рисунки|Drawings|그림')}>{drawings.map((drawing, index) => <button key={index} aria-pressed={!(sketch && picked === null) && index === shown} onClick={() => setPicked(index)}>{drawing.title}</button>)}</Strip>
               : <h2 className="canvas-tabs">{canvas?.title}</h2>}
-            <button className="square" aria-label={t('Уменьшить окно|Make the window small|창 줄이기')} onClick={resize}><Icon name="wide" /></button>
+            <button className="square" aria-label={t('Уменьшить окно|Shrink the window|창 줄이기')} onClick={resize}><Icon name="wide" /></button>
             <button className="square" aria-label={t('Закрыть|Close|닫기')} onClick={() => setMode('closed')}><Icon name="close" /></button>
           </div>
           <div className="canvas-area" tabIndex={0} aria-label={t('Холст|Canvas|캔버스')} role="region">

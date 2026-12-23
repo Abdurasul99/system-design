@@ -2,7 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk'
 import { z } from 'zod'
 import { countPatterns, hasPattern, PATTERNS } from '../../shared/patterns.ts'
 import { frameSchema, partialScene, sceneSchema, tidyFrames, tidyScene, type Drawing } from '../../shared/scene.ts'
-import { CATEGORIES, LANGS, type Lang, type Question } from '../../shared/types.ts'
+import { CATEGORIES, textIn, type Lang, type Question } from '../../shared/types.ts'
 import { PATTERNS as TECHNIQUES } from '../../web/content/algorithms.ts'
 import { CASES, LESSON_ORDER, LESSONS } from '../../web/content/catalog.ts'
 import { PLAYBOOKS } from '../../web/content/playbooks.ts'
@@ -17,15 +17,14 @@ export interface ChatTurn { role: 'user' | 'assistant'; content: string }
 
 const MAX_ROUNDS = 6
 const ROWS = 12
-const inLang = (text: string, lang: Lang) => { const parts = text.split('|'); return parts[LANGS.indexOf(lang)] ?? parts[0]! }
-const english = (text: string) => inLang(text, 'en')
+const english = (text: string) => textIn(text, 'en')
 
 // Short enough to be always in view, so the model does not need a tool to find a lesson.
 const library = (lang: Lang) => [
-  'Interview stages:', ...PLAYBOOKS.map(entry => `- ${inLang(entry.name, lang)}: #/learn/stages/${entry.id}`),
-  'System design lessons:', ...LESSON_ORDER.map(index => `- ${inLang(LESSONS[index]!.title, lang)}: #/learn/lessons/${index}`),
-  'Coding techniques:', ...TECHNIQUES.map(entry => `- ${inLang(entry.name, lang)}: #/learn/algorithms/${entry.id}`),
-  'Company cases:', ...CASES.map(entry => `- ${entry.company}, ${inLang(entry.question, lang)}: #/learn/cases/${entry.index}`),
+  'Interview stages:', ...PLAYBOOKS.map(entry => `- ${textIn(entry.name, lang)}: #/learn/stages/${entry.id}`),
+  'System design lessons:', ...LESSON_ORDER.map(index => `- ${textIn(LESSONS[index]!.title, lang)}: #/learn/lessons/${index}`),
+  'Coding techniques:', ...TECHNIQUES.map(entry => `- ${textIn(entry.name, lang)}: #/learn/algorithms/${entry.id}`),
+  'Company cases:', ...CASES.map(entry => `- ${entry.company}, ${textIn(entry.question, lang)}: #/learn/cases/${entry.index}`),
   'Glossary: #/learn/glossary',
 ].join('\n')
 

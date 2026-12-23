@@ -7,8 +7,8 @@ import { errorText, useT } from '../i18n.tsx'
 
 /** What the server really does with a login, see server/auth.ts. The form is the first station of this drawing. */
 const STATIONS: [IconName, string, string][] = [
-  ['server', 'Сервер|Server|서버', 'Считает попытки. После пяти ошибок просит подождать.|Counts the attempts. After five wrong ones it asks you to wait.|시도 횟수를 셉니다. 다섯 번 틀리면 잠시 기다리게 합니다.'],
-  ['db', 'База|Database|데이터베이스', 'Хранит не пароль, а его отпечаток. Пароль по нему не узнать.|Keeps a fingerprint, not the password. It cannot be turned back.|비밀번호가 아니라 지문만 저장합니다. 되돌릴 수 없습니다.'],
+  ['server', 'Сервер|Server|서버', 'Считает попытки. После пяти ошибок просит подождать.|Counts attempts. After five wrong ones you have to wait.|시도 횟수를 셉니다. 다섯 번 틀리면 잠시 기다리게 합니다.'],
+  ['db', 'База|Database|데이터베이스', 'Хранит не пароль, а его отпечаток. Пароль по нему не узнать.|Stores a fingerprint, not the password. It cannot be reversed.|비밀번호가 아니라 지문만 저장합니다. 되돌릴 수 없습니다.'],
 ]
 
 export function Login({ onDone }: { onDone: () => void }) {
@@ -36,7 +36,7 @@ export function Login({ onDone }: { onDone: () => void }) {
     <div className={`login ${state}`}>
       <div className="login-head">
         <h1>{t('Спокойно готовься. Уверенно отвечай.|Prepare calmly. Answer with confidence.|차분히 준비하고 자신 있게 답하세요.')}</h1>
-        <p>{t('Реальные вопросы компаний, живые схемы и план на каждый день.|Real company questions, living diagrams and a plan for every day.|실제 기업 질문, 살아 움직이는 그림, 그리고 매일의 계획.')}</p>
+        <p>{t('Реальные вопросы компаний, живые схемы и план на каждый день.|Real interview questions, animated diagrams and a plan for every day.|실제 기업 질문, 살아 움직이는 그림, 그리고 매일의 계획.')}</p>
       </div>
       <div className="login-row">
         <form onSubmit={submit}>

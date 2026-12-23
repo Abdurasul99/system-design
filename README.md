@@ -1,6 +1,6 @@
 # System Design Lab
 
-Prepare for one specific interview: find the company, see what it asks, and get a calm plan for every day up to the date. Each question is worked through in four steps: understand, see it animated, answer, check yourself. An assistant finds stored questions and draws how things work. Interface in Russian, English and Korean.
+Prepare for one specific interview: find the company, see what it asks, and get a calm plan for every day up to the date. Each question is worked through in four steps: understand, see it animated, answer, check yourself. An assistant finds stored questions and draws how things work. The interface is in English, with Russian and Korean one button away.
 
 ## Start
 
@@ -21,7 +21,7 @@ For development use `npm run dev` and open http://localhost:5173.
 |---|---|
 | `DATABASE_URL` | PostgreSQL address, for example from Neon. Empty: a PostgreSQL built into the app stores data in `data/postgres`. |
 | `DEEPSEEK_API_KEY` | Turns on the AI: the assistant, search, walkthroughs and mock interviews. Used when it is set. |
-| `DEEPSEEK_MODEL` | Optional, default `deepseek-v4-pro`. The internet search always uses `deepseek-flash`, the only DeepSeek model that has it. |
+| `DEEPSEEK_MODEL` | Optional, default `deepseek-flash`. `deepseek-v4-pro` is stronger and costs two to four times more. The internet search always uses `deepseek-flash`, the only DeepSeek model that has it. |
 | `ANTHROPIC_API_KEY` | The same with Claude, used when there is no DeepSeek key. |
 | `AI_DAILY_BUDGET_USD` | Stops new AI requests after this amount per day. Default 5. A request that has already started is finished, so the total can go slightly over. |
 

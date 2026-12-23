@@ -92,13 +92,13 @@ const binarySearch: Pattern = {
 const bfs: Pattern = {
   id: 'bfs', topics: ['bfs', 'graphs', 'dfs', 'dijkstra', 'trees'], cost: 'O(R·C) · O(R·C)',
   name: 'Обход в ширину (BFS)|Breadth-first search|너비 우선 탐색(BFS)',
-  when: 'Нужно кратчайшее число шагов или распространение волнами. Представь круги на воде: сначала все соседи, потом соседи соседей.|You need the fewest steps or something spreads in waves. Think of ripples: first all neighbours, then their neighbours.|최소 단계 수나 물결처럼 퍼지는 과정을 구할 때 씁니다. 먼저 이웃, 그다음 이웃의 이웃입니다.',
+  when: 'Нужно кратчайшее число шагов или распространение волнами. Представь круги на воде: сначала все соседи, потом соседи соседей.|You need the fewest steps or something spreads in waves. Think of ripples: first all neighbors, then their neighbors.|최소 단계 수나 물결처럼 퍼지는 과정을 구할 때 씁니다. 먼저 이웃, 그다음 이웃의 이웃입니다.',
   code: `def rotting_oranges(grid):
     queue = deque(cell for cell in cells(grid) if rotten(cell))
     minutes = 0
     while queue and fresh_left(grid):
         for _ in range(len(queue)):       # one wave = one minute
-            for near in neighbours(queue.popleft()):
+            for near in neighbors(queue.popleft()):
                 if is_fresh(near):
                     rot(near)
                     queue.append(near)
@@ -121,7 +121,7 @@ const bfs: Pattern = {
         }
       }
       if (!next.length) break
-      frames.push(show(t(`Минута ${minute}: волна дошла до ${next.length} соседних клеток. Они встают в очередь и заразят своих соседей на следующем шаге.|Minute ${minute}: the wave reached ${next.length} neighbouring cells. They join the queue and spread next.|${minute}분: 이웃 ${next.length}칸으로 퍼졌습니다. 이 칸들이 큐에 들어가 다음에 퍼집니다.`), next.map(cell => cell.join())))
+      frames.push(show(t(`Минута ${minute}: волна дошла до ${next.length} соседних клеток. Они встают в очередь и заразят своих соседей на следующем шаге.|Minute ${minute}: the wave reached ${next.length} neighboring cells. They join the queue and spread next.|${minute}분: 이웃 ${next.length}칸으로 퍼졌습니다. 이 칸들이 큐에 들어가 다음에 퍼집니다.`), next.map(cell => cell.join())))
       queue = next
     }
     return frames
@@ -131,7 +131,7 @@ const bfs: Pattern = {
 const topological: Pattern = {
   id: 'topological-sort', topics: ['topological-sort'], cost: 'O(V+E) · O(V)',
   name: 'Топологическая сортировка|Topological sort|위상 정렬',
-  when: 'Есть зависимости «сначала A, потом B»: курсы, сборка, задачи. Берём то, что уже ничего не ждёт.|There are “A before B” dependencies: courses, builds, tasks. Take whatever is waiting for nothing.|"A 다음 B" 같은 의존 관계가 있을 때 씁니다. 더 기다릴 것이 없는 항목부터 처리합니다.',
+  when: 'Есть зависимости «сначала A, потом B»: курсы, сборка, задачи. Берём то, что уже ничего не ждёт.|There are “A before B” dependencies: courses, builds, tasks. Take whatever no longer waits for anything.|"A 다음 B" 같은 의존 관계가 있을 때 씁니다. 더 기다릴 것이 없는 항목부터 처리합니다.',
   code: `def order(count, edges):
     waits = [0] * count
     after = defaultdict(list)
@@ -162,14 +162,14 @@ const topological: Pattern = {
         row(t('Порядок|Order|순서'), result.map(node => names[node]!), () => 'good'),
       ],
     })
-    const frames = [frame(t('Число показывает, скольких тем ждёт эта. Git и SQL никого не ждут, с них и начнём.|The number says how many topics must come first. Git and SQL wait for nothing, so start there.|숫자는 먼저 끝나야 하는 주제 수입니다. Git과 SQL은 기다리지 않으므로 먼저 시작합니다.'))]
+    const frames = [frame(t('Число показывает, скольких тем ждёт эта. Git и SQL никого не ждут, с них и начнём.|The number says how many topics must come first. Git and SQL depend on nothing, so start there.|숫자는 먼저 끝나야 하는 주제 수입니다. Git과 SQL은 기다리지 않으므로 먼저 시작합니다.'))]
     while (ready.length) {
       const [node, ...rest] = ready as [number, ...number[]]
       ready = rest
       result.push(node)
       const opened: string[] = []
       for (const [from, to] of edges) if (from === node && --waits[to!]! === 0) { ready.push(to!); opened.push(names[to!]!) }
-      frames.push(frame(t(`Проходим ${names[node]}: у зависимых тем счётчик меньше на 1. ${opened.length ? `Открылось: ${opened.join(', ')}.` : 'Новых готовых тем нет.'}|Take ${names[node]}: dependants wait for one less. ${opened.length ? `Unlocked: ${opened.join(', ')}.` : 'Nothing new is ready.'}|${names[node]} 완료: 의존 주제의 대기 수가 1 줄어듭니다. ${opened.length ? `열림: ${opened.join(', ')}.` : '새로 준비된 주제는 없습니다.'}`), node))
+      frames.push(frame(t(`Проходим ${names[node]}: у зависимых тем счётчик меньше на 1. ${opened.length ? `Открылось: ${opened.join(', ')}.` : 'Новых готовых тем нет.'}|Take ${names[node]}: topics that depend on it now wait for one fewer. ${opened.length ? `Unlocked: ${opened.join(', ')}.` : 'Nothing new is ready.'}|${names[node]} 완료: 의존 주제의 대기 수가 1 줄어듭니다. ${opened.length ? `열림: ${opened.join(', ')}.` : '새로 준비된 주제는 없습니다.'}`), node))
     }
     return frames
   },

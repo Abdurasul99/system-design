@@ -1,9 +1,10 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
+import type { BetaMessageStream } from '@anthropic-ai/sdk/lib/BetaMessageStream'
 import { z } from 'zod'
 import type { Account, AiStatus } from '../../shared/types.ts'
 import { OWNER_ID } from '../auth.ts'
-import type { Db } from '../db.ts'
+import type { Db, Sql } from '../db.ts'
 
 type Params = Omit<Anthropic.Beta.Messages.MessageCreateParamsNonStreaming, 'stream'>
 export type Message = Anthropic.Beta.Messages.BetaMessage
@@ -34,7 +35,8 @@ export const claude = (model = 'claude-opus-5-6'): Provider => ({
   ],
 })
 
-export const deepseek = (key: string, model = 'deepseek-v4-pro'): Provider => ({
+/** `deepseek-v4-pro` costs two to four times more and draws hardly any better. */
+export const deepseek = (key: string, model = 'deepseek-flash'): Provider => ({
   name: 'DeepSeek', model, webModel: 'deepseek-flash',
   hasKey: () => Boolean(key),
   connect: () => new Anthropic({ baseURL: 'https://api.deepseek.com/anthropic', apiKey: key, authToken: null }),
@@ -51,6 +53,8 @@ const PRICES: Record<string, { input: number; output: number; cacheRead: number 
   'claude-fable-5-2': { input: 8, output: 40, cacheRead: 0.2 },
 }
 const WEB_SEARCH_USD = 0.01
+/** A request is counted with the price of such an answer until its real cost is known. */
+const RESERVED_TOKENS = 10_000
 
 export function costUsd(model: string, usage: Message['usage']): number {
   const price = PRICES[model] ?? PRICES['claude-fable-5-2']!
@@ -60,6 +64,14 @@ export function costUsd(model: string, usage: Message['usage']): number {
     + usage.output_tokens * price.output
   const searches = model.startsWith('deepseek') ? 0 : usage.server_tool_use?.web_search_requests ?? 0
   return tokens / 1e6 + searches * WEB_SEARCH_USD
+}
+
+/** An answer that broke off has no final count of tokens, so the text that did arrive is measured. */
+function costSoFar(model: string, message: Message): number {
+  let letters = 0
+  // A tool call that broke off in the middle cannot always be read.
+  try { letters = JSON.stringify(message.content).length } catch { /* The reserve covers it. */ }
+  return costUsd(model, { ...message.usage, output_tokens: Math.max(message.usage.output_tokens, letters / 3) })
 }
 
 const today = () => new Date().toLocaleDateString('sv')
@@ -109,10 +121,32 @@ export class Ai {
     }
   }
 
-  private async spentToday(): Promise<{ all: number; own: number }> {
-    const [row] = await this.db.query<{ all: number; own: number }>(
+  private async spentToday(db: Sql = this.db): Promise<{ all: number; own: number }> {
+    const [row] = await db.query<{ all: number; own: number }>(
       'SELECT coalesce(sum(cost_usd), 0) AS "all", coalesce(sum(cost_usd) FILTER (WHERE user_id = $2), 0) AS own FROM ai_usage WHERE day = $1', [today(), this.account.id])
     return row!
+  }
+
+  private modelFor(options: { web?: unknown; fast?: boolean }) {
+    return options.web || options.fast ? this.provider.webModel : this.provider.model
+  }
+
+  /**
+   * Takes money out of today's budget before anything is sent: requests that start at the same moment wait for each other here and cannot all pass the same check.
+   * Allows all `count` requests or none. Each number it returns pays for one request.
+   */
+  async reserve(kind: string, options: { web?: unknown; fast?: boolean } = {}, count = 1): Promise<number[]> {
+    const model = this.modelFor(options)
+    const cost = (PRICES[model] ?? PRICES['claude-fable-5-2']!).output * RESERVED_TOKENS / 1e6
+    return this.db.transaction(async tx => {
+      await tx.query('SELECT pg_advisory_xact_lock(724002)')
+      const spent = await this.spentToday(tx)
+      if (spent.all >= this.dailyBudgetUsd || spent.own >= (this.account.dailyBudgetUsd ?? Infinity)) throw new AiError('budget')
+      const rows = await tx.query<{ id: number }>(
+        'INSERT INTO ai_usage (kind, model, cost_usd, day, user_id) SELECT $1::text, $2::text, $3::float8, $4::text, $5::int FROM generate_series(1, $6::int) RETURNING id',
+        [kind, model, cost, today(), this.account.id, count])
+      return rows.map(row => row.id)
+    })
   }
 
   async stream(kind: string, params: Omit<Params, 'model' | 'betas' | 'fallbacks'>, options: {
@@ -125,18 +159,22 @@ export class Ai {
     onBlock?: (block: Message['content'][number]) => void
     /** The input of a tool call while it is still being written, a few times per second. */
     onToolInput?: (name: string, input: unknown) => void
+    /** From `reserve`, when several requests belong together. */
+    reserved?: number
   } = {}): Promise<{ message: Message; cost: number }> {
-    const spent = await this.spentToday()
-    if (spent.all >= this.dailyBudgetUsd || spent.own >= (this.account.dailyBudgetUsd ?? Infinity)) throw new AiError('budget')
+    const reserved = options.reserved ?? (await this.reserve(kind, options))[0]!
+    const model = this.modelFor(options)
+    let stream: BetaMessageStream | undefined
+    let message: Message
     try {
+      options.signal?.throwIfAborted()
       this.client ??= this.provider.connect()
-      const model = options.web || options.fast ? this.provider.webModel : this.provider.model
-      const stream = this.client.beta.messages.stream({
+      stream = this.client.beta.messages.stream({
         ...params,
         model,
         ...(options.web ? { tools: this.provider.webTools(options.web === 'quick') } : {}),
         ...(this.provider.name === 'DeepSeek'
-          // DeepSeek has no "medium" and would round it up to "high": a walkthrough then takes over three minutes.
+          // DeepSeek has no "medium" and would round it up to "high", which is slow in a conversation.
           ? { thinking: { type: 'adaptive' as const }, output_config: { effort: params.output_config?.effort === 'high' ? 'high' as const : 'low' as const } }
           // If a safety classifier declines by mistake, the API retries on a suitable model within the same call.
           : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }),
@@ -156,36 +194,41 @@ export class Ai {
           options.onToolInput!(block.name, input)
         })
       }
-      const message = await stream.finalMessage()
-      const cost = costUsd(model, message.usage)
-      await this.db.query('INSERT INTO ai_usage (kind, model, cost_usd, day, user_id) VALUES ($1,$2,$3,$4,$5)', [kind, message.model, cost, today(), this.account.id])
-      if (message.stop_reason === 'refusal') throw new AiError('refused')
-      if (message.stop_reason === 'max_tokens' || message.stop_reason === 'model_context_window_exceeded' || message.stop_reason === 'schema_enforcement_failed') {
-        throw new AiError('incomplete', message.stop_reason)
-      }
-      return { message, cost }
+      message = await stream.finalMessage()
     } catch (error) {
+      const begun = stream?.currentMessage
+      // The service has worked for a request that was stopped, so it never costs less than its reserve. Only one that was never sent or was turned away is free.
+      const paid = begun || (stream && error instanceof Anthropic.APIUserAbortError)
+      await this.db.query(`UPDATE ai_usage SET cost_usd = ${paid ? 'greatest(cost_usd, $3)' : '$3'}, model = $2 WHERE id = $1`, [reserved, model, begun ? costSoFar(model, begun) : 0])
+        .catch((failure: Error) => console.error(`The cost of a request was not corrected: ${failure.message}`))
       throw toAiError(error)
     }
+    const cost = costUsd(model, message.usage)
+    await this.db.query('UPDATE ai_usage SET model = $2, cost_usd = $3 WHERE id = $1', [reserved, message.model, cost])
+    if (message.stop_reason === 'refusal') throw new AiError('refused')
+    if (message.stop_reason === 'max_tokens' || message.stop_reason === 'model_context_window_exceeded' || message.stop_reason === 'schema_enforcement_failed') {
+      throw new AiError('incomplete', message.stop_reason)
+    }
+    return { message, cost }
   }
 
   /** One request whose whole answer is JSON matching `schema`. Retries once when the model misses the schema. */
-  async json<T extends z.ZodType>(kind: string, schema: T, params: { system: string; prompt: string; effort: 'low' | 'medium' | 'high'; fast?: boolean }, signal?: AbortSignal): Promise<{ data: z.infer<T>; cost: number }> {
+  async json<T extends z.ZodType>(kind: string, schema: T, params: { system: string; prompt: string; effort: 'low' | 'medium' | 'high'; fast?: boolean; reserved?: number }, signal?: AbortSignal): Promise<{ data: z.infer<T>; cost: number }> {
     // Claude is held to the schema by the API. DeepSeek is told the schema, and the answer is checked here either way.
     const enforced = this.provider.name === 'Claude'
-    const attempt = async () => {
+    const attempt = async (reserved?: number) => {
       const { message, cost } = await this.stream(kind, {
         max_tokens: 32_000,
         system: enforced ? params.system : `${params.system}\n\nAnswer with one JSON object and nothing else, no code fence. It must match this JSON Schema exactly, with every required field present:\n${JSON.stringify(z.toJSONSchema(schema))}`,
         messages: [{ role: 'user', content: params.prompt }],
         output_config: { effort: params.effort, ...(enforced ? { format: betaZodOutputFormat(schema) } : {}) },
-      }, { signal, fast: params.fast })
+      }, { signal, fast: params.fast, reserved })
       const parsed = schema.safeParse(parseJson(textOf(message)))
       if (!parsed.success) throw new AiError('incomplete', parsed.error.message)
       return { data: parsed.data, cost }
     }
     try {
-      return await attempt()
+      return await attempt(params.reserved)
     } catch (error) {
       if (error instanceof AiError && error.code === 'incomplete') return attempt()
       throw error

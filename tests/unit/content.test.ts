@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { ACCOUNTS } from '../../src/server/seed.ts'
 import { PATTERNS, patternFor } from '../../src/web/content/algorithms.ts'
+import { aliases, allBrands, brandOf, plainLabel } from '../../src/web/content/brands.ts'
 import { CASES, LESSON_ORDER, LESSONS, lessonFor, nextLesson } from '../../src/web/content/catalog.ts'
 import { directory } from '../../src/web/content/companies.js'
 import { dictionary } from '../../src/web/content/glossary.js'
@@ -111,4 +113,19 @@ test('plain-language terms are found once, in any language, without changing the
   assert.deepEqual(terms('Гонка за временем, indexed'), ['race'])
   const text = 'Kafka хранит, CDN раздаёт, TTL истекает'
   assert.equal(explainPieces(text).map(piece => piece.text).join(''), text)
+})
+
+test('every company of a case or of the stored questions has its own sign, and a company without one always gets the same letters', () => {
+  for (const name of [...CASES.map(entry => entry.company), ...ACCOUNTS.map(account => account.company)]) assert.ok(brandOf(name), name)
+  for (const [alias, name] of Object.entries(aliases)) assert.equal(brandOf(alias.toUpperCase()), brandOf(name), alias)
+  for (const name of allBrands) {
+    const brand = brandOf(name)!
+    assert.match(brand.label, /^#[0-9a-f]{6}$/, name)
+    assert.match(brand.box ?? '0 0 24 24', /^(-?[\d.]+ ){3}[\d.]+$/, name)
+    assert.ok(brand.art.startsWith('<') ? !/<script|\son\w+=|href="http/i.test(brand.art) : /^[Mm][-\d. ]/.test(brand.art) && brand.fill, name)
+  }
+  assert.deepEqual(plainLabel('Ford Motor'), plainLabel('Ford Motor'))
+  assert.equal(plainLabel('Ford Motor').letters, 'FM')
+  assert.equal(plainLabel('토스').letters, '토')
+  assert.equal(plainLabel('...').letters, '.')
 })

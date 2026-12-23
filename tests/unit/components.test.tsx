@@ -40,13 +40,13 @@ describe('components', () => {
     assert.doesNotMatch(html, /something_new/)
   })
 
-  test('a company without a logo gets a letter', () => {
+  test('a company without a sign gets its first letters', () => {
     // Arrange
     const name = 'Zebra Corp'
     // Act
     const html = render(<Company name={name} />)
     // Assert
-    assert.match(html, /<i aria-hidden="true">Z<\/i>Zebra Corp/)
+    assert.match(html, /aria-hidden="true"><b class="sign">ZC<\/b><\/span>Zebra Corp/)
   })
 
   test('a similar LeetCode task is labelled as similar and opens safely', () => {
@@ -67,7 +67,7 @@ describe('components', () => {
     const [page, silent] = parts.map(part => render(part.render()))
     // Assert
     assert.deepEqual([before, silent], [['content', 'content'], ''])
-    assert.match(page!, /This page broke.*Open again/s)
+    assert.match(page!, /Something broke on this page.*Open again/s)
   })
 
   for (const [lang, expected] of [['ru', 'Здесь ничего нет'], ['en', 'Nothing here'], ['ko', '아무것도 없습니다']] as const) {

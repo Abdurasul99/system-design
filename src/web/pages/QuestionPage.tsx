@@ -19,7 +19,7 @@ export function QuestionPage({ id }: { id: string }) {
   const [busy, setBusy] = useState<'guide' | 'mock' | 'review' | null>(null)
   const [step, setStep] = useState(0)
   const [failure, setFailure] = useState<{ kind: typeof busy; code: string } | null>(null)
-  if (error === 'not_found') return <Missing href="#/questions" label="Открыть вопросы|Open questions|질문 열기" />
+  if (error === 'not_found') return <Missing href="#/questions" label="Открыть вопросы|Browse questions|질문 열기" />
   if (error) return <Notice code={error} />
   if (!data) return null
   const { question, guide } = data
@@ -59,12 +59,12 @@ export function QuestionPage({ id }: { id: string }) {
                   <td>{source.reportedAt ? formatDate(source.reportedAt, lang) : t('не указано|not given|미상')}</td>
                   <td>{position(source) || t('не указана|not given|미상')}</td>
                   <td>{source.round}</td>
-                  <td><a href={source.url} target="_blank" rel="noopener noreferrer">{siteOf(source.url)}</a>{source.evidence === 'compiled' && <span className="muted"> {t('сборник, не рассказ одного кандидата|a digest, not a single candidate|개인 후기가 아닌 모음 글')}</span>}</td>
+                  <td><a href={source.url} target="_blank" rel="noopener noreferrer">{siteOf(source.url)}</a>{source.evidence === 'compiled' && <span className="muted"> {t('сборник, не рассказ одного кандидата|a digest, not one candidate’s report|개인 후기가 아닌 모음 글')}</span>}</td>
                 </tr>
               ))}</tbody>
             </table></div>
             {question.alsoAt.length > 0 && <p>{t('Такой же вопрос был в|The same question came up at|같은 질문이 나온 회사:')} <b>{question.alsoAt.join(', ')}</b></p>}
-            {question.leetcode && <p className="links"><LeetCodeLink practice={question.leetcode} /><span className="muted">{question.leetcode.same ? t('Та же задача: можно решить прямо там.|The same task: solve it there.|같은 문제입니다. 바로 풀어 보세요.') : t(`«${question.leetcode.title}»: не та же задача, но приём тот же.|“${question.leetcode.title}”: a different task, the same technique.|"${question.leetcode.title}": 다른 문제지만 기법은 같습니다.`)}</span></p>}
+            {question.leetcode && <p className="links"><LeetCodeLink practice={question.leetcode} /><span className="muted">{question.leetcode.same ? t('Та же задача: можно решить прямо там.|The same problem: you can solve it there.|같은 문제입니다. 바로 풀어 보세요.') : t(`«${question.leetcode.title}»: не та же задача, но приём тот же.|“${question.leetcode.title}”: a different problem, the same technique.|"${question.leetcode.title}": 다른 문제지만 기법은 같습니다.`)}</span></p>}
           </div>
           <h2>{t('Спроси, прежде чем решать|Ask before you solve|풀기 전에 질문하기')}</h2>
           {guide?.clarify.length
@@ -82,7 +82,7 @@ export function QuestionPage({ id }: { id: string }) {
           {!guide && !pattern && lesson === null && <><h2>{t(playbook.name)}</h2><PlaybookView playbook={playbook} /></>}
           {!guide && (
             <div className="ai-search">
-              <h2><Icon name="spark" />{t('Анимация именно этого вопроса|An animation of this exact question|이 질문만을 위한 애니메이션')}</h2>
+              <h2><Icon name="spark" />{t('Анимация именно этого вопроса|An animation for this exact question|이 질문만을 위한 애니메이션')}</h2>
               <p>{t('ИИ нарисует решение по шагам: схему, расчёты, частые ошибки и дополнительные вопросы.|The AI draws the solution step by step: diagram, estimates, common mistakes and follow-ups.|AI가 구조도, 계산, 흔한 실수, 후속 질문을 단계별로 그려줍니다.')}</p>
               <button className="primary" disabled={busy !== null} onClick={() => act('guide', async () => { await api('POST', `/questions/${id}/guide`, { lang }); reload(); scrollTo(0, 0) })}>{busy === 'guide' ? t('Рисую разбор…|Drawing…|그리는 중…') : t('Нарисовать разбор|Draw the walkthrough|풀이 그리기')}</button>
               {busy === 'guide' && <p className="muted" role="status">{t('Обычно это занимает 1–2 минуты. Разбор сохранится, страницу можно оставить открытой.|This usually takes 1–2 minutes. The walkthrough will be saved; keep the page open.|보통 1~2분 걸립니다. 풀이는 저장되니 페이지를 열어 두세요.')}</p>}
@@ -104,17 +104,17 @@ export function QuestionPage({ id }: { id: string }) {
 
       {step === 3 && (
         <>
-          <h2>{t('Смог бы повторить это у доски?|Could you repeat it at the whiteboard?|화이트보드 앞에서 다시 할 수 있나요?')}</h2>
+          <h2>{t('Смог бы повторить это у доски?|Could you do it again at a whiteboard?|화이트보드 앞에서 다시 할 수 있나요?')}</h2>
           <div className="checks">{playbook.checklist.map(item => <label key={item} className="check"><input type="checkbox" />{t(item)}</label>)}</div>
           <div className="links">
-            <button className="primary" disabled={busy !== null} onClick={() => review(true)}><Icon name="check" />{t('Да, решил сам|Yes, solved it|네, 직접 풀었어요')}</button>
-            <button className="secondary" disabled={busy !== null} onClick={() => review(false)}>{t('Пока трудно, повторить завтра|Still hard, repeat tomorrow|아직 어려워요, 내일 다시')}</button>
+            <button className="primary" disabled={busy !== null} onClick={() => review(true)}><Icon name="check" />{t('Да, решил сам|Yes, I solved it|네, 직접 풀었어요')}</button>
+            <button className="secondary" disabled={busy !== null} onClick={() => review(false)}>{t('Пока трудно, повторить завтра|Still hard, try again tomorrow|아직 어려워요, 내일 다시')}</button>
           </div>
           {problem('review')}
           {question.dueAt && <p role="status">{t('Следующее повторение|Next review|다음 복습')}: <b>{formatDate(question.dueAt, lang)}</b> <a href="#/">{t('К плану на сегодня|Back to today|오늘 계획으로')}</a></p>}
           <div className="ai-search">
-            <h2><Icon name="chat" />{t('Пройди этот вопрос как на интервью|Take it as a real interview|실제 면접처럼 해보기')}</h2>
-            <p>{t('ИИ задаёт вопросы, спорит и в конце ставит оценку.|The AI asks, challenges you and scores you at the end.|AI가 질문하고 반박한 뒤 점수를 줍니다.')}</p>
+            <h2><Icon name="chat" />{t('Пройди этот вопрос как на интервью|Practice it like a real interview|실제 면접처럼 해보기')}</h2>
+            <p>{t('ИИ задаёт вопросы, спорит и в конце ставит оценку.|The AI asks questions, challenges you and scores you at the end.|AI가 질문하고 반박한 뒤 점수를 줍니다.')}</p>
             <button className="primary" disabled={busy !== null} onClick={() => act('mock', async () => { const mock = await api<MockSession>('POST', '/mocks', { questionId: question.id, lang }); location.hash = `#/practice/${mock.id}` })}>{t('Начать интервью|Start the interview|면접 시작')}</button>
             {problem('mock')}
           </div>
@@ -140,7 +140,7 @@ function Solution({ guide }: { guide: Guide }) {
   const { t } = useT()
   return (
     <>
-      <h3>{t('Как начать вслух|How to open out loud|첫 1분 말하기')}</h3><blockquote>{guide.script}</blockquote>
+      <h3>{t('Как начать вслух|What to say first|첫 1분 말하기')}</h3><blockquote>{guide.script}</blockquote>
       {guide.estimates.length > 0 && <><h3>{t('Расчёты|Estimates|계산')}</h3><div className="table"><table><tbody>{guide.estimates.map(item => <tr key={item.label}><th>{item.label}</th><td>{item.formula}</td><td><b>{item.result}</b></td></tr>)}</tbody></table></div></>}
       {guide.sections.map(item => <div key={item.title}><h3>{item.title}</h3><Explain className="body" text={item.body} /></div>)}
       {guide.code && <><h3>{t('Код|Code|코드')}</h3><pre tabIndex={0}>{guide.code.source}</pre><p className="muted">{t('Время|Time|시간')} {guide.code.time}, {t('память|memory|메모리')} {guide.code.space}</p></>}

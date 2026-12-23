@@ -1,8 +1,14 @@
 import { z } from 'zod'
 import { frameSchema, sceneSchema, type Drawing, type Scene } from './scene.ts'
 
-export const LANGS = ['ru', 'en', 'ko'] as const
+/** In the order of the buttons; the first one is what a new visitor sees. */
+export const LANGS = ['en', 'ru', 'ko'] as const
 export type Lang = (typeof LANGS)[number]
+/** Texts are written as "ru|en|ko". A text without translations is the same in every language. */
+export const textIn = (text: string | string[], lang: Lang): string => {
+  const parts = typeof text === 'string' ? text.split('|') : text
+  return parts[{ ru: 0, en: 1, ko: 2 }[lang]] ?? parts[0] ?? ''
+}
 
 export const CATEGORIES = ['system_design', 'coding', 'low_level_design', 'technical', 'behavioral'] as const
 export type Category = (typeof CATEGORIES)[number]

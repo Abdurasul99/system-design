@@ -8,6 +8,32 @@ before(async () => { site = await startSite() })
 after(() => site.stop())
 afterEach(() => Promise.all(site.browser.contexts().map(context => context.close())))
 
+describe('language', () => {
+  test('a new visitor sees English, also when an older version of the site has stored Russian on its own', async () => {
+    // Arrange
+    const { page, context } = await openPage(site.browser, { lang: null })
+    await context.addInitScript(() => localStorage.setItem('systemlab', JSON.stringify({ language: 0, completed: [1] })))
+    // Act
+    await signIn(page, site.url)
+    // Assert
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en')
+    assert.deepEqual(await page.locator('.main-nav a').allInnerTexts(), ['Today', 'Companies', 'Questions', 'Practice', 'Learn'])
+    assert.doesNotMatch(await page.locator('body').innerText(), /[а-яё]/i)
+  })
+
+  test('a chosen language is remembered', async () => {
+    // Arrange
+    const { page } = await openPage(site.browser, { lang: null })
+    await page.goto(site.url)
+    // Act
+    await page.getByRole('button', { name: '한', exact: true }).click()
+    await page.reload()
+    // Assert
+    await page.locator('.login').waitFor()
+    assert.equal(await page.locator('html').getAttribute('lang'), 'ko')
+  })
+})
+
 describe('signing in', () => {
   test('a wrong password is explained and nothing is shown', async () => {
     // Arrange

@@ -17,7 +17,7 @@ import { isLoopback, ROOT } from './config.ts'
 import type { Db } from './db.ts'
 import type { QuestionStore } from './questions.ts'
 
-const lang = z.enum(LANGS).catch('ru')
+const lang = z.enum(LANGS).catch(LANGS[0])
 const name = z.string().trim().min(1).max(80)
 const optionalName = z.string().trim().max(80)
 

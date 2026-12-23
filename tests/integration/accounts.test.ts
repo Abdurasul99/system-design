@@ -50,6 +50,16 @@ test('login: repeated guesses are blocked, even with the right password', async 
   assert.equal((await signIn(site, 'owner', 'first-password')).response.status, 200)
 })
 
+test('login: one stranger who keeps guessing cannot lock the real person out, many addresses together are stopped', async t => {
+  const site = await setup(t, [], { login: true })
+  const accounts = new Accounts(site.db)
+  await accounts.setPassword(OWNER_ID, 'first-password')
+  for (let attempt = 0; attempt < 60; attempt++) await accounts.login('owner', 'guess', 'stranger')
+  assert.ok('token' in await accounts.login('owner', 'first-password', 'home'))
+  await site.db.query("INSERT INTO login_attempts (login, address) SELECT 'owner', 'robot-' || (n % 10) FROM generate_series(1, 50) n")
+  assert.deepEqual(await accounts.login('owner', 'first-password', 'home'), { error: 'too_many_attempts' })
+})
+
 test('accounts do not see or change each other, and have their own AI limit', async t => {
   const site = await setup(t, [...guideReplies(), ...guideReplies()], { login: true })
   const accounts = new Accounts(site.db)

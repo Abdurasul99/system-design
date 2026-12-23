@@ -5,7 +5,7 @@ import { LESSONS } from './content/catalog.ts'
 
 // The key and "completed" are those of the first version of the site, so finished lessons are not lost.
 const KEY = 'systemlab'
-interface Stored { language?: unknown; completed?: unknown; days?: unknown; /** The account these lessons were last synchronised with */ account?: unknown }
+interface Stored { /** Set only when somebody chooses a language. The older "language" was stored on every visit and says nothing about a choice. */ lang?: unknown; completed?: unknown; days?: unknown; /** The account these lessons were last synchronised with */ account?: unknown }
 function load(): Stored {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}')
@@ -41,5 +41,5 @@ export async function syncLessons(account: number) {
   if (Object.keys(merged).length > Object.keys(remote ?? {}).length) await api('PUT', '/lessons', merged)
 }
 
-export const loadLang = (): Lang => LANGS[load().language as number] ?? 'ru'
-export const saveLang = (lang: Lang) => save({ language: LANGS.indexOf(lang) })
+export const loadLang = (): Lang => { const { lang } = load(); return LANGS.find(known => known === lang) ?? LANGS[0] }
+export const saveLang = (lang: Lang) => save({ lang })

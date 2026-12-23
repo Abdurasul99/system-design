@@ -126,7 +126,8 @@ export async function research(ai: Ai, store: QuestionStore, request: ResearchRe
     effort: 'low',
     fast: true,
     system: EXTRACT_SYSTEM,
-    prompt: `Write process, rounds, advice and prompts in ${LANGUAGE_NAME[lang]}. Keep titles in English.\n\n<visited_pages>\n${[...pages].filter(([key]) => !invented(key)).map(([, page]) => `${page.url} | ${page.title}`).join('\n')}\n</visited_pages>\n\n<dossier>\n${notes.join('\n')}\n</dossier>`,
+    // Titles, positions and stages are shown in every language, so they are always English.
+    prompt: `Write process, rounds, advice and prompts in ${LANGUAGE_NAME[lang]}. Always write title, role, level and round of a question in English, for example "Phone screen".\n\n<visited_pages>\n${[...pages].filter(([key]) => !invented(key)).map(([, page]) => `${page.url} | ${page.title}`).join('\n')}\n</visited_pages>\n\n<dossier>\n${notes.join('\n')}\n</dossier>`,
   }, signal)
   total += cost
 

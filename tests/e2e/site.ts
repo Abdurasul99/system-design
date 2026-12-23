@@ -10,7 +10,7 @@ import { openDb } from '../../src/server/db.ts'
 import { QuestionStore } from '../../src/server/questions.ts'
 import { seed } from '../../src/server/seed.ts'
 import { tidyScene, type SceneInput } from '../../src/shared/scene.ts'
-import type { Guide } from '../../src/shared/types.ts'
+import type { Guide, Lang } from '../../src/shared/types.ts'
 import { usage } from '../helpers.ts'
 
 export const LOGIN = 'tester'
@@ -114,8 +114,9 @@ export type State = Awaited<ReturnType<import('playwright-core').BrowserContext[
 export type Site = Awaited<ReturnType<typeof startSite>>
 
 /** A page that collects everything the browser complains about. Expected refusals of the API are not complaints. */
-export async function openPage(browser: Browser, options: { width?: number; height?: number; state?: State; timezone?: string; motion?: boolean } = {}) {
+export async function openPage(browser: Browser, options: { width?: number; height?: number; state?: State; timezone?: string; motion?: boolean; /** What this visitor chose earlier; null for somebody new. Most checks look for the Russian texts. */ lang?: Lang | null } = {}) {
   const context = await browser.newContext({ viewport: { width: options.width ?? 1440, height: options.height ?? 900 }, reducedMotion: options.motion ? 'no-preference' : 'reduce', ...(options.state ? { storageState: options.state } : {}), ...(options.timezone ? { timezoneId: options.timezone } : {}) })
+  if (options.lang !== null) await context.addInitScript(lang => { if (!location.protocol.startsWith('http')) return; const old = JSON.parse(localStorage.getItem('systemlab') ?? '{}'); if (!old.lang) localStorage.setItem('systemlab', JSON.stringify({ ...old, lang })) }, options.lang ?? 'ru')
   // Counts the requests that are still running, see settled().
   await context.addInitScript(() => {
     const counter = window as unknown as { running: number }

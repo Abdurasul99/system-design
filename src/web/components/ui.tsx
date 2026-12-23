@@ -1,5 +1,5 @@
-import { Component, Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { companyLogos } from '../content/brands.js'
+import { Component, Fragment, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { brandOf, isWide, plainLabel, signOf } from '../content/brands.ts'
 import { explainPieces, PLAIN } from '../content/plain.ts'
 import { errorText, useT } from '../i18n.tsx'
 
@@ -15,17 +15,27 @@ export const Icon = ({ name }: { name: keyof typeof ICONS }) => (
   <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" fill={name === 'play' ? 'currentColor' : 'none'} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[name]} /></svg>
 )
 
-/** The picture alone, for places where the name is written next to it. */
+/** The colour and the sign of a company, or its first letters when we have no sign. Decoration: the name is always written next to it. */
+function labelOf(name: string) {
+  const brand = brandOf(name)
+  const plain = brand ? null : plainLabel(name)
+  return {
+    className: brand && isWide(brand) ? ' wide' : '',
+    style: { '--label': brand?.label ?? plain!.label } as CSSProperties,
+    sign: (part: string) => (brand ? <img className={part} src={signOf(brand)} alt="" /> : <b className={part}>{plain!.letters}</b>),
+  }
+}
 export function Logo({ name }: { name: string }) {
-  const logo = (companyLogos as Record<string, string>)[name]
-  return <span className="logo" aria-hidden="true">{logo ? <img src={logo} alt="" /> : name[0]}</span>
+  const { className, style, sign } = labelOf(name)
+  return <span className={`logo${className}`} style={style} aria-hidden="true">{sign('sign')}</span>
+}
+/** The label as a visitor pass, with a hole for the strap: what you get at the reception on the day of the interview. */
+export function Pass({ name }: { name: string }) {
+  const { className, style, sign } = labelOf(name)
+  return <span className={`pass${className}`} style={style} aria-hidden="true">{sign('pass-shade')}{sign('sign')}</span>
 }
 
-export function Company({ name }: { name: string }) {
-  const logo = (companyLogos as Record<string, string>)[name]
-  const wordmark = name === 'Bloomberg' || name === 'Visa'
-  return <span className="company">{logo && <img className={wordmark ? 'wordmark' : ''} src={logo} alt={wordmark ? name : ''} />}{!logo && <i aria-hidden="true">{name[0]}</i>}{!wordmark || !logo ? name : null}</span>
-}
+export const Company = ({ name }: { name: string }) => <span className="company"><Logo name={name} />{name}</span>
 
 /** Text whose technical words can be tapped for an everyday explanation. */
 export function Explain({ text, className }: { text: string; className?: string }) {
@@ -82,7 +92,7 @@ export function Missing({ href, label }: { href: string; label: string }) {
   return (
     <div className="empty missing">
       <h1>{t('Здесь ничего нет|Nothing here|아무것도 없습니다')}</h1>
-      <p>{t('Ссылка устарела или в адресе опечатка.|The link is out of date or mistyped.|링크가 오래되었거나 주소가 잘못되었습니다.')}</p>
+      <p>{t('Ссылка устарела или в адресе опечатка.|The link is outdated or mistyped.|링크가 오래되었거나 주소가 잘못되었습니다.')}</p>
       <a className="button primary" href={href}>{t(label)}</a>
     </div>
   )
@@ -133,7 +143,7 @@ function Broken({ onRetry }: { onRetry: () => void }) {
   const { t } = useT()
   return (
     <div className="empty" role="alert">
-      <h1>{t('Эта страница сломалась|This page broke|이 페이지에 문제가 생겼습니다')}</h1>
+      <h1>{t('Эта страница сломалась|Something broke on this page|이 페이지에 문제가 생겼습니다')}</h1>
       <p>{t('Прогресс сохранён. Открой страницу ещё раз или перейди в другой раздел.|Your progress is saved. Open the page again or go to another section.|진행 상황은 저장되어 있습니다. 다시 열거나 다른 메뉴로 이동하세요.')}</p>
       <button className="primary" onClick={onRetry}>{t('Открыть ещё раз|Open again|다시 열기')}</button>
     </div>

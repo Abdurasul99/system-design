@@ -4,7 +4,7 @@ Everything here is automatic. The AI is simulated and PostgreSQL runs in memory,
 
 ## `npm test`
 
-- **Unit** (`tests/unit`): the day plan (time budget, reviews, finished work, the last days), pace, company finder, tidying of AI drawings, dates, duplicates, LeetCode links, passwords. Content: 29 lessons and 42 cases have every text in three languages, every animation points only at parts that exist, every step changes something, every algorithm ends with the right answer.
+- **Unit** (`tests/unit`): the day plan (time budget, reviews, finished work, the last days), pace, company finder, tidying of AI drawings, dates, duplicates, LeetCode links, passwords. Content: 29 lessons and 42 cases have every text in three languages, every animation points only at parts that exist, every step changes something, every algorithm ends with the right answer, every company with questions has its own sign.
 - **Mock** (`tests/mock`): the AI client (cost, limits, refusals, broken answers) and the browser's API client (lost connection, ended session, events cut in half).
 - **Integration** (`tests/integration`): the API together with the database: search from the first request to the stored question, invented links and old dates, walkthroughs, mock interviews, the assistant with its tools, accounts, limits, wrong input, simultaneous requests.
 

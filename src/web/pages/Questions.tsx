@@ -154,7 +154,7 @@ export function Questions({ params }: { params: URLSearchParams }) {
           <QuestionRows questions={list} showCompany={!company} />
         </section>
       ))}
-      {shown.length > 0 && <p className="muted">{t('Вопросы собраны из рассказов кандидатов, компании их не подтверждали.|Questions come from candidates’ accounts and are not confirmed by the companies.|지원자 후기에서 모은 질문이며 회사가 확인한 것은 아닙니다.')}</p>}
+      {shown.length > 0 && <p className="muted">{t('Вопросы собраны из рассказов кандидатов, компании их не подтверждали.|Questions come from candidates’ reports and are not confirmed by the companies.|지원자 후기에서 모은 질문이며 회사가 확인한 것은 아닙니다.')}</p>}
     </>
   )
 }
@@ -165,7 +165,7 @@ export function Brief({ brief }: { brief: CompanyBrief }) {
   const nodes = brief.rounds.slice(0, 6)
   return (
     <details className="panel" open>
-      <summary>{t('Как проходит интервью|How the loop works|면접 진행 방식')}: {brief.company}, {brief.role} <span className="muted">{formatDate(brief.updatedAt, lang)}</span></summary>
+      <summary>{t('Как проходит интервью|How the interview goes|면접 진행 방식')}: {brief.company}, {brief.role} <span className="muted">{formatDate(brief.updatedAt, lang)}</span></summary>
       {brief.process && <p>{brief.process}</p>}
       {nodes.length > 1 && <FlowPlayer nodes={nodes.map(round => round.name)} flow={nodes.map((round, index) => ({ from: Math.max(0, index - 1), to: index, label: `${index + 1} / ${nodes.length}`, title: round.name, text: round.detail, outcome: 'ok' }))} />}
       {brief.advice.length > 0 && <><h3>{t('Советы кандидатов|Advice from candidates|지원자 조언')}</h3><ul>{brief.advice.map(line => <li key={line}>{line}</li>)}</ul></>}
@@ -239,21 +239,20 @@ export function AiSearch({ company, role, onFinished }: { company: string; role:
         <button className="primary" disabled={running}><Icon name="search" />{running ? t('Ищу…|Searching…|검색 중…') : t('Искать|Search|검색')}</button>
       </form>
       {status.data && !status.data.configured && <Notice code="no_key" />}
-      {status.data?.configured && <p className="muted">{t('Потрачено на ИИ сегодня|AI spend today|오늘 AI 사용액')}: ${status.data.spentTodayUsd.toFixed(2)} / ${status.data.dailyBudgetUsd}</p>}
       <Notice code={error} />
       {running && (
         <div className="progress-log" aria-live="polite">
           <p><b>{run.company}, {run.role}</b> <button className="link" onClick={() => void api('POST', `/searches/${run.id}/cancel`)}>{t('Остановить|Stop|중지')}</button></p>
           <ul>
             {events.slice(-6).map((event, index) => event.type !== 'finished' && (
-              <li key={`${events.length}-${index}`}>{event.type === 'query' ? `${t('Ищу|Searching|검색')}: ${event.text}` : event.type === 'page' ? `${t('Читаю|Reading|읽는 중')}: ${event.text.replace(/^https?:\/\/(www\.)?/, '').slice(0, 90)}` : event.text === 'searching' ? t('Начинаю поиск по форумам|Starting the forum search|포럼 검색 시작') : t('Проверяю ссылки и записываю в базу|Checking links and saving|링크 확인 후 저장 중')}</li>
+              <li key={`${events.length}-${index}`}>{event.type === 'query' ? `${t('Ищу|Searching|검색')}: ${event.text}` : event.type === 'page' ? `${t('Читаю|Reading|읽는 중')}: ${event.text.replace(/^https?:\/\/(www\.)?/, '').slice(0, 90)}` : event.text === 'searching' ? t('Начинаю поиск по форумам|Starting the forum search|포럼 검색 시작') : t('Проверяю ссылки и записываю в базу|Checking the links and saving|링크 확인 후 저장 중')}</li>
             ))}
           </ul>
         </div>
       )}
       {run && !running && (run.status === 'failed'
         ? <p className="notice" role="alert">{errorText(run.error ?? 'failed', t)}</p>
-        : <p className="success" role="status">{t(`${run.company}: подтверждено вопросов ${run.found}, новых ${run.added}, отброшено без надёжной ссылки или даты ${run.rejected}. Стоимость $${run.costUsd.toFixed(2)}.|${run.company}: ${run.found} verified, ${run.added} new, ${run.rejected} dropped for a missing link or date. Cost $${run.costUsd.toFixed(2)}.|${run.company}: 확인 ${run.found}개, 신규 ${run.added}개, 링크·날짜 문제로 제외 ${run.rejected}개. 비용 $${run.costUsd.toFixed(2)}.`)}</p>)}
+        : <p className="success" role="status">{t(`${run.company}: подтверждено вопросов ${run.found}, новых ${run.added}, отброшено без надёжной ссылки или даты ${run.rejected}.|${run.company}: ${run.found} verified, ${run.added} new, ${run.rejected} dropped for a missing link or date.|${run.company}: 확인 ${run.found}개, 신규 ${run.added}개, 링크·날짜 문제로 제외 ${run.rejected}개.`)}</p>)}
     </section>
   )
 }
