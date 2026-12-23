@@ -3,6 +3,7 @@ import type { Guide, MockSession, Question } from '../../shared/types.ts'
 import { api, errorCode, useApi } from '../api.ts'
 import { DrawingPlayer } from '../components/Movie.tsx'
 import { FramePlayer } from '../components/players.tsx'
+import { StoryHint } from '../components/StoryHint.tsx'
 import { Company, Explain, formatDate, Icon, Missing, Notice } from '../components/ui.tsx'
 import { patternFor } from '../content/algorithms.ts'
 import { lessonFor } from '../content/catalog.ts'
@@ -105,6 +106,7 @@ export function QuestionPage({ id }: { id: string }) {
               <a className="button primary" href={`#/practice/code/${drill}${question.leetcode!.same ? `?question=${question.id}` : ''}`}><Icon name="play" />{t('Решать с тестами|Solve with tests|테스트로 풀기')}</a>
             </div>
           )}
+          {question.category === 'behavioral' && <StoryHint question={question.title} />}
           <h2>{t('Сначала ответь сам|Answer it yourself first|먼저 직접 답하기')}</h2>
           <OwnAnswer id={id} />
           {guide

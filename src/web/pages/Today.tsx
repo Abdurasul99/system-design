@@ -1,6 +1,6 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useState, type FormEvent, type ReactNode } from 'react'
 import { DAY_MINUTES, localDay, planDay, type DayPlan, type Task } from '../../shared/plan.ts'
-import { isDue, type Note } from '../../shared/notes.ts'
+import type { NoteKind } from '../../shared/notes.ts'
 import type { CompanySummary, Question, Target } from '../../shared/types.ts'
 import { api, errorCode, useApi } from '../api.ts'
 import { SystemWorld } from '../components/SystemWorld.tsx'
@@ -123,14 +123,19 @@ function Day({ plan }: { plan: DayPlan }) {
 }
 
 /** Solved coding problems come back on their own days; they are shorter than anything in the plan. */
+const REPEAT: Record<NoteKind, { name: (count: number) => string; href: string }> = {
+  code: { name: count => `задачи с тестами: ${count}|problems with tests: ${count}|코딩 문제 ${count}개`, href: '#/practice/code' },
+  story: { name: count => `истории: ${count}|stories: ${count}|이야기 ${count}개`, href: '#/practice/stories' },
+  answer: { name: count => `готовые ответы: ${count}|prepared answers: ${count}|준비한 답변 ${count}개`, href: '#/practice/stories' },
+}
+/** What was practised before and is due again. */
 function Repeat() {
   const { t } = useT()
-  const due = useApi<Note<unknown>[]>('/notes/code').data?.filter(note => isDue(note)) ?? []
+  const due = useApi<{ kind: NoteKind; due: number }[]>('/notes').data ?? []
   if (!due.length) return null
   return (
     <div className="empty action next-up">
-      <span>{t(`Задачи с тестами, которые пора повторить: ${due.length}|Problems with tests to review: ${due.length}|복습할 코딩 문제: ${due.length}개`)}</span>
-      <a className="button secondary" href="#/practice/code">{t('Повторить|Review|복습하기')}</a>
+      <span>{t('Пора повторить:|Time to review:|복습할 시간:')} {due.map(({ kind, due: count }, index) => <Fragment key={kind}>{index > 0 && ', '}<a href={REPEAT[kind].href}>{t(REPEAT[kind].name(count))}</a></Fragment>)}</span>
     </div>
   )
 }

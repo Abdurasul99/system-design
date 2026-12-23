@@ -38,6 +38,12 @@ async function start() {
   const { applicant, matches } = await post('PUT', '/api/jobs/cv', { name: `CV_${'x'.repeat(60)}.txt`, data: base64(CV) }) as unknown as JobsState
   await post('PUT', '/api/jobs/applicant', { contacts: applicant!.contacts, profile: applicant!.profile, wishes: applicant!.wishes, facts: { ...applicant!.facts, authorizedIn: ['KR'] } })
   await post('POST', `/api/jobs/vacancies/${matches[0]!.id}/sent`, { answers: [{ question: 'Why us?', answer: `A long word ${'x'.repeat(90)}` }] })
+  const told = { title: 'The report that took a minute', themes: ['incident', 'proud'], situation: 'The report took a minute.', task: 'I had to fix it in a week.', action: Array(14).fill('I measured the query, found a missing index and added it myself.').join(' '), result: 'It takes 2 seconds now.', lesson: 'I measure first.' }
+  await post('PUT', '/api/notes/story/s-0000000a', told)
+  await post('PUT', '/api/notes/story/s-0000000b', { title: `averylongword${'x'.repeat(80)}`, themes: ['conflict', 'pushback', 'feedback'], situation: 'We argued.', action: 'We talked and we decided.', result: 'Fine.' })
+  await post('PUT', '/api/notes/answer/about-me', { text: 'Backend developer. '.repeat(10) })
+  for (const key of ['story/s-0000000a', 'answer/about-me']) await post('POST', `/api/notes/${key}/review`, { success: false })
+  await site.db.query("UPDATE notes SET due_at = now() - interval '1 hour'")
   const byHand = await post('POST', '/api/jobs/applications', { company: 'A company with a very long name and averyverylongunbreakablewordinsideit', title: 'Senior Backend Engineer, Payments and Platform Infrastructure (Remote)' })
   await post('PUT', `/api/jobs/applications/${byHand.id}`, { status: 'interview', note: 'Friday 15:00' })
   const step = (index: number) => (page: Page) => page.locator('.steps button').nth(index).click()
@@ -60,6 +66,17 @@ async function start() {
       ['wrong calls', 'practice/code/lru-cache', async page => { await solve(page, 'class LRUCache { get() { return 5 } put() {} }'); await page.locator('.verdict.bad').waitFor() }],
       ['a solved problem', 'practice/code/jump-game', async page => { await solve(page, problemById('jump-game')!.js); await page.locator('.solved > p b').waitFor() }],
       ['missing problem', 'practice/code/nothing'],
+    ],
+    stories: [
+      ['bank', 'practice/stories', async page => { for (const summary of await page.locator('.themes summary').all()) await summary.click() }],
+      ['ideas', 'practice/stories', async page => { await page.locator('.ideas .secondary').click(); await page.locator('.story-cards blockquote').waitFor() }],
+      ['new story', 'practice/stories/s-0000000c?theme=conflict'],
+      ['story', 'practice/stories/s-0000000a', async page => { await page.locator('aside .secondary').click(); await page.locator('.story-review').waitFor(); await page.locator('aside .links > .link').click() }],
+      ['weak story', 'practice/stories/s-0000000b'], ['missing story', 'practice/stories/nothing'],
+      ['rehearsal', 'practice/stories/rehearse?theme=conflict'],
+      ['answering', 'practice/stories/rehearse?story=s-0000000a', page => page.locator('.rehearse .primary').click()],
+      ['after the answer', 'practice/stories/rehearse?story=s-0000000a', async page => { await page.locator('.rehearse .primary').click(); await page.locator('.rehearse .clock').waitFor(); await page.locator('.rehearse .primary').click(); await page.locator('.rehearse summary').click() }],
+      ['prepared answer', 'practice/stories/rehearse?answer=about-me', async page => { await page.locator('.rehearse .primary').click(); await page.locator('.rehearse .clock').waitFor(); await page.locator('.rehearse .primary').click() }],
     ],
     jobs: [
       ['vacancies', 'jobs'],

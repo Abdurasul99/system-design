@@ -1,4 +1,5 @@
 // Starts the real site on a free port with an in-memory database and a simulated AI, and drives it with the installed Chrome.
+import type { StoryIdea, StoryReview } from '../../src/shared/story.ts'
 import { createHash, randomBytes } from 'node:crypto'
 import { serve } from '@hono/node-server'
 import type Anthropic from '@anthropic-ai/sdk'
@@ -45,6 +46,8 @@ const PAGE = { type: 'web_search_tool_result', tool_use_id: 's1', content: [{ ty
 
 const SEARCH_FRAMES = { title: 'Binary search', frames: [1, 2].map(left => ({ caption: `The window starts at ${left}`, rows: [{ label: 'Array', cells: [3, 5, 7, 9].map((value, index) => ({ value: String(value), tone: index === left ? 'active' : 'idle' })) }] })) }
 
+const STORY_REVIEW: StoryReview = { verdict: 'Interviewers will remember the index.', fixes: [{ part: 'result', problem: 'There is no number.', ask: 'How long did the page take before?' }], followups: ['Why not a cache?'] }
+const STORY_IDEAS: StoryIdea[] = [{ title: 'Faster REST API', quote: 'Built REST APIs with Node.js, TypeScript and PostgreSQL', ask: 'What was slow before you changed it?', themes: ['proud', 'tradeoff'] }, { title: 'Invented', quote: 'Led a team of twenty engineers', ask: 'Who?', themes: ['initiative'] }]
 const CV_FACTS = { company: 'Example Mobility', title: 'Backend Developer', since: '2024-06', school: 'Example University', degree: "Bachelor's Degree", discipline: 'Computer Science' }
 /** Answers every question of a form: the first option of a list, or a sentence. */
 function filledIn(messages: { content: unknown }[]) {
@@ -82,6 +85,7 @@ const simulated = { beta: { messages: { stream(params: { system: string; message
       const { system } = params
       const content: Block[] = system.includes('research real job-interview') ? [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'toss interview' } }, PAGE, ...says('dossier')]
         : system.includes('research dossier') ? says(JSON.stringify(FOUND)) : system.includes('prepare a candidate') ? says(JSON.stringify(GUIDE_INPUT)) : system.includes('grade a mock') ? says(JSON.stringify(CARD))
+          : system.includes('reads a prepared answer') ? says(JSON.stringify(STORY_REVIEW)) : system.includes('remember real events') ? says(JSON.stringify({ ideas: STORY_IDEAS }))
           : system.includes('job application') ? says(JSON.stringify({ answers: filledIn(params.messages) })) : system.includes('copy facts from a CV') ? says(JSON.stringify(CV_FACTS))
           : system.includes('study assistant') ? assistant(params.messages) : says('How many **users** do you expect? `1000` or more?')
       const drawing = content.find(block => block.name === 'draw_system')?.input as SceneInput | undefined
@@ -111,7 +115,7 @@ export async function startSite(options: { vacancies?: Fetch } = {}) {
   const server = await new Promise<{ url: string; close: () => void }>(resolve => {
     const listener = serve({ fetch: app.fetch, port: 0 }, info => resolve({ url: `http://localhost:${info.port}/`, close: () => { (listener as import('node:http').Server).closeAllConnections(); listener.close() } }))
   })
-  const browser = await chromium.launch({ channel: process.env.E2E_BROWSER ?? 'chrome', headless: true })
+  const browser = await chromium.launch({ channel: process.env.E2E_BROWSER ?? 'chrome', headless: true, args: ['--use-fake-device-for-media-stream'] })
   /** A new person who is already signed in. Signing in itself is tested in account.e2e.ts; hashing a password here would only cost time. */
   const person = async (login: string) => {
     const token = randomBytes(32).toString('base64url')
