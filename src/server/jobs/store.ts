@@ -1,5 +1,5 @@
-import type { Applicant, Application, ApplicationStatus, JobsState, Vacancy, Wishes } from '../../shared/jobs.ts'
-import { DEFAULT_WISHES, EMPTY_FACTS, matchAll, RULES } from '../../shared/jobs.ts'
+import type { Applicant, Application, ApplicationStatus, JobsState, Vacancy, VacancyRole, Wishes } from '../../shared/jobs.ts'
+import { DEFAULT_WISHES, EMPTY_FACTS, matchAll, relatedRoles, rolesOf, RULES } from '../../shared/jobs.ts'
 import type { Db } from '../db.ts'
 import { BOARDS } from './boards.ts'
 import { describeFound, readBoard, readTexts, type Fetch } from './sources.ts'
@@ -17,7 +17,8 @@ const CACHE_MS = 10 * 60_000
 
 export class JobStore {
   /** Thousands of rows that change a few times per day: not worth reading for every click. */
-  private open: { at: number; version: string | null; list: Vacancy[] } | null = null
+  /** Open vacancies by profession. The whole list is several megabytes, and most of it is never shown to one person. */
+  private readonly open = new Map<string, { at: number; version: string | null; list: Vacancy[]; all: number }>()
 
   constructor(private readonly db: Db, private readonly get: Fetch | undefined, private readonly boards = BOARDS) {}
 
@@ -44,7 +45,7 @@ export class JobStore {
         await this.readOne(board, signal).catch(error => console.error(`Vacancies of ${board!.company} were not read: ${(error as Error).message}`))
       }
     }
-    await Promise.all(Array.from({ length: 8 }, work))
+    await Promise.all(Array.from({ length: 12 }, work))
     await this.db.query("UPDATE settings SET value = value || jsonb_build_object('updatedAt', $1::text, 'rules', $2::int) WHERE key = 'vacancies'", [new Date().toISOString(), RULES])
     return true
   }
@@ -62,22 +63,30 @@ export class JobStore {
       const about = describeFound(entry, text)
       return about && entry.formUrl ? [{ external_id: entry.externalId, title: entry.title.trim(), location: entry.location, url: entry.url || entry.formUrl, form_url: entry.formUrl, posted_at: entry.postedAt, body: text.slice(0, BODY_LIMIT), ...about }] : []
     })
+    // PostgreSQL takes neither an empty character nor half of an emoji, which is what cutting a text can leave.
+    const clean = (_: string, value: unknown) => (typeof value === 'string' ? value.replaceAll('\0', '').toWellFormed().trim() : value)
     if (rows.length) {
       await this.db.query(`
         INSERT INTO vacancies (source, board, company, rules, external_id, title, location, url, form_url, posted_at, body, role, years, skills, countries, limits, remote)
         SELECT $1, $2, $3, $5, x.external_id, x.title, x.location, x.url, x.form_url, x.posted_at, x.body, x.role, x.years, x.skills, x.countries, x.limits, x.remote
         FROM jsonb_to_recordset($4::jsonb) AS x(external_id text, title text, location text, url text, form_url text, posted_at timestamptz, body text, role text, years integer, skills text[], countries text[], limits text[], remote boolean)
         ON CONFLICT (source, board, external_id) DO UPDATE SET closed = false, rules = excluded.rules, company = excluded.company, title = excluded.title, location = excluded.location, url = excluded.url, form_url = excluded.form_url, posted_at = excluded.posted_at, body = excluded.body,
-          role = excluded.role, years = excluded.years, skills = excluded.skills, countries = excluded.countries, limits = excluded.limits, remote = excluded.remote`, [source, board, company, JSON.stringify(rows), RULES])
+          role = excluded.role, years = excluded.years, skills = excluded.skills, countries = excluded.countries, limits = excluded.limits, remote = excluded.remote`, [source, board, company, JSON.stringify(rows, clean), RULES])
     }
     // Kept as a mark, so the same vacancy is recognised when it comes back.
     await this.db.query("UPDATE vacancies SET closed = true, body = '' WHERE source = $1 AND board = $2 AND NOT closed AND NOT (external_id = ANY($3))", [source, board, found.map(entry => entry.externalId)])
   }
-  private async vacancies(version: string | null): Promise<Vacancy[]> {
-    if (this.open && this.open.version === version && Date.now() - this.open.at < CACHE_MS) return this.open.list
-    const list = (await this.db.query<VacancyRow>(`SELECT ${COLUMNS} FROM vacancies WHERE NOT closed`)).map(toVacancy)
-    this.open = { at: Date.now(), version, list }
-    return list
+  private async vacancies(version: string | null, roles: VacancyRole[]) {
+    for (const [key, entry] of this.open) if (entry.version !== version || Date.now() - entry.at >= CACHE_MS) this.open.delete(key)
+    const key = roles.join(), kept = this.open.get(key)
+    if (kept) return kept
+    const [rows, [count]] = await Promise.all([
+      this.db.query<VacancyRow>(`SELECT ${COLUMNS} FROM vacancies WHERE NOT closed AND role = ANY($1)`, [roles]),
+      this.db.query<{ all: number }>('SELECT count(*)::int AS all FROM vacancies WHERE NOT closed'),
+    ])
+    const entry = { at: Date.now(), version, list: rows.map(toVacancy), all: count!.all }
+    this.open.set(key, entry)
+    return entry
   }
   async vacancy(id: number): Promise<OpenVacancy | null> {
     const [row] = await this.db.query<VacancyRow & { form_url: string; body: string; board: string }>(`SELECT ${COLUMNS}, form_url, body, board FROM vacancies WHERE id = $1`, [id])
@@ -143,7 +152,8 @@ export class JobStore {
     const base = { applications, updatedAt: state?.updatedAt ?? null, refreshing }
     if (!person) return { applicant: null, matches: [], counts: { all: 0, fit: 0, below: 0, blocked: 0, faang: 0 }, ...base }
     const { learned: _learned, cvText: _text, ...applicant } = person
-    return { applicant, ...matchAll(applicant, await this.vacancies(base.updatedAt), applications), ...base }
+    const { list, all } = await this.vacancies(base.updatedAt, relatedRoles(rolesOf(applicant))), { matches, counts } = matchAll(applicant, list, applications)
+    return { applicant, matches, counts: { ...counts, all }, ...base }
   }
   isStale = async () => { const state = await this.state(); return (state?.rules ?? 1) !== RULES || Date.now() - Date.parse(state?.updatedAt ?? '1970-01-01') > STALE_HOURS * 3_600_000 }
 }

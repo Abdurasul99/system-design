@@ -34,13 +34,14 @@ test('a page after sending counts only when something was sent', () => {
   assert.ok(!isConfirmation(own(GREENHOUSE, true), GREENHOUSE))
 })
 
+const area = (store: object) => ({ get: async () => structuredClone(store), set: async (value: object) => void Object.assign(store, structuredClone(value)) })
 /** The background script with a small browser and a small site around it. The site always has more vacancies. */
 function browser() {
-  const tabs = new Map<number, { url: string; active: boolean }>(), listeners: ((id: number) => void)[] = [], saved: { state?: object } = {}
+  const tabs = new Map<number, { url: string; active: boolean }>(), listeners: ((id: number) => void)[] = [], saved: { state?: object } = {}, kept = {}
   const site = { autoSend: true, sent: 0, next: 0, clock: 0 }
   const chrome = {
     runtime: { getManifest: () => ({ host_permissions: ['https://site.test/*'] }), onMessage: nothing },
-    storage: { session: { get: async () => structuredClone(saved), set: async (value: object) => void Object.assign(saved, structuredClone(value)) } },
+    storage: { session: area(saved), local: area(kept) },
     tabs: {
       onRemoved: { addListener: (listener: (id: number) => void) => listeners.push(listener) }, sendMessage: async () => {},
       create: async ({ url, active }: { url: string; active: boolean }) => { const id = 100 + tabs.size + site.next; tabs.set(id, { url, active }); return { id } },
@@ -118,4 +119,26 @@ test('waiting and stuck forms let the next ones in, up to a limit', async () => 
   for (let round = 0; round < 12; round++) { site.clock += 6 * 60_000; await fromSite('status') }
   const { working, waiting } = await fromSite('status')
   assert.deepEqual([working, waiting], [0, 10])
+})
+
+test('a vacancy that was sent once is never sent again without the person, even in a new tab', async () => {
+  const { site, tabs, fromSite, fromForm } = browser()
+  await fromSite('start', { ...start, auto: true })
+  const [first, second] = [...tabs.keys()] as [number, number]
+  assert.deepEqual(await fromForm(first, 'maySend'), { ok: true })
+  // The second one was sent by the person, and the company did not confirm it either.
+  await fromForm(second, 'submitting', { answers: [], typed: [], auto: false })
+  for (const id of [...tabs.keys()]) tabs.delete(id)
+  site.next = 0
+  await fromSite('start', { ...start, auto: true })
+  const [again, andAgain, untouched] = [...tabs.keys()] as [number, number, number]
+  assert.deepEqual([await fromForm(again, 'maySend'), await fromForm(andAgain, 'maySend'), await fromForm(untouched, 'maySend')], [{ ok: false }, { ok: false }, { ok: true }])
+  assert.deepEqual([(await fromForm(again, 'hello')).auto, (await fromForm(again, 'hello')).tried], [false, true])
+})
+
+test('the switch on the page counts, even when the setting on the site says something else', async () => {
+  const { tabs, fromSite, fromForm } = browser()
+  await fromSite('start', { ...start, auto: false })
+  assert.equal((await fromSite('status')).auto, false)
+  for (const id of [...tabs.keys()]) assert.deepEqual(await fromForm(id, 'maySend'), { ok: false })
 })

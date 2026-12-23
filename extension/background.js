@@ -27,8 +27,8 @@ function isItsForm(own, address) {
 /** After sending, some companies show a page whose address no longer names the vacancy. */
 const isConfirmation = (own, address) => Boolean(own.submitted && vacancyAt(address)?.system === vacancyAt(own.vacancy.formUrl).system && /\/(confirmation|thanks)\b/.test(new URL(address).pathname))
 
-// `auto`: complete forms are sent without you. In `tabs`, `waiting` is a form that needs you and `tried` one that was already sent once.
-const emptyState = { running: false, auto: false, lang: 'en', goal: 0, sent: 0, tabs: {}, seen: [], home: null }
+// `wanted`: the switch on the page where you pressed the button. `auto`: that and the setting on the site agree, so complete forms are sent without you. In `tabs`, `waiting` is a form that needs you and `tried` one that was already sent once.
+const emptyState = { running: false, wanted: false, auto: false, lang: 'en', goal: 0, sent: 0, tabs: {}, seen: [], home: null }
 const load = async () => ({ ...emptyState, ...(await chrome.storage.session.get('state')).state })
 // Changes wait for each other: two tabs may report at the same moment.
 let last = Promise.resolve()
@@ -40,6 +40,9 @@ const change = work => {
 
 /** Forms from the time before automatic sending are yours, too. */
 const isWaiting = (state, own) => Boolean(own.waiting || (state.auto && !own.auto))
+/** Vacancies whose form was sent once, whether the company confirmed it or not. Kept after the tab and the browser are closed. */
+const attempted = async () => (await chrome.storage.local.get('attempted')).attempted ?? []
+const noteAttempt = async id => { const ids = await attempted(); if (!ids.includes(id)) await chrome.storage.local.set({ attempted: [...ids, id].slice(-3000) }) }
 const progressOf = state => {
   const tabs = Object.values(state.tabs), waiting = tabs.filter(own => isWaiting(state, own)).length
   return { running: state.running, auto: state.auto, sent: state.sent, goal: state.goal, working: tabs.length - waiting, waiting }
@@ -65,7 +68,7 @@ async function openMore(state) {
   if (!state.running || need < 1) return
   const answer = await (await api('GET', `next?count=${need}&skip=${state.seen.slice(-600).join(',')}&since=${encodeURIComponent(startOfDay())}`)).json()
   state.sent = answer.sent
-  state.auto = answer.autoSend === true
+  state.auto = state.wanted && answer.autoSend === true
   // Pressing the button again after the goal of the day means "a few more".
   if (!state.goal) state.goal = answer.sent < answer.perDay ? answer.perDay : answer.sent + 10
   const left = state.goal - state.sent - Object.keys(state.tabs).length
@@ -78,7 +81,7 @@ async function openForm(state, vacancy, active = false) {
   if (!vacancy.formUrl.startsWith('https://') || !vacancyAt(vacancy.formUrl)?.key) return false
   const tab = await chrome.tabs.create({ url: vacancy.formUrl, active })
   // A form that you have chosen yourself waits for your look at it.
-  state.tabs[tab.id] = { auto: state.auto && !active, at: Date.now(), vacancy: { id: vacancy.id, company: vacancy.company, title: vacancy.title, formUrl: vacancy.formUrl } }
+  state.tabs[tab.id] = { auto: state.auto && !active, tried: (await attempted()).includes(vacancy.id), at: Date.now(), vacancy: { id: vacancy.id, company: vacancy.company, title: vacancy.title, formUrl: vacancy.formUrl } }
   return true
 }
 /** One form that you have chosen in the list. Forms that are already open stay as they are. */
@@ -114,7 +117,7 @@ const handlers = {
         Object.assign(state, { lang, home: sender.tab.id })
         return { error: await openChosen(state, vacancy) }
       }
-      Object.assign(state, { running: true, auto, lang, goal: 0, home: sender.tab.id, seen: Object.values(state.tabs).map(tab => tab.vacancy.id) })
+      Object.assign(state, { running: true, wanted: auto === true, auto: auto === true, lang, goal: 0, home: sender.tab.id, seen: Object.values(state.tabs).map(tab => tab.vacancy.id) })
       await openMore(state)
       const any = Object.keys(state.tabs).length > 0
       if (any && !state.auto) await showNext(state)
@@ -132,7 +135,7 @@ const handlers = {
   /** Forms that are already open stay: you can send them yourself. */
   stop: (_, sender) => change(state => {
     if (!fromSite(sender)) return null
-    state.running = false
+    state.running = state.wanted = false
     for (const own of Object.values(state.tabs)) own.auto = false
     return progressOf(state)
   }),
@@ -159,13 +162,14 @@ const handlers = {
     for (let at = 0; at < bytes.length; at += 32768) text += String.fromCharCode(...bytes.subarray(at, at + 32768))
     return { base64: btoa(text), type: response.headers.get('content-type'), name: decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'CV.pdf') }
   },
-  /** The last word before a form is sent without you. Each form gets it once, so nothing is ever sent twice. */
+  /** The last word before a form is sent without you. Each vacancy gets it once, so nothing is ever sent twice. */
   maySend: (_, sender) => change(async state => {
     const own = state.tabs[sender.tab.id]
     if (!state.running || !own?.auto || own.tried || !isItsForm(own, sender.url)) return { ok: false }
     // The switch on the site may have been turned off, also on another device.
     const now = await (await api('GET', `next?count=1&since=${encodeURIComponent(startOfDay())}`)).json()
     if (!now.autoSend || now.sent >= state.goal) return { ok: false }
+    await noteAttempt(own.vacancy.id)
     own.tried = true
     return { ok: true }
   }),
@@ -181,9 +185,10 @@ const handlers = {
   drop: async (_, sender) => ((await load()).tabs[sender.tab.id]?.auto ? leave(sender.tab.id) : null),
   /** "Submit" was pressed: what the form contained is kept until the company confirms it. */
   async submitting({ answers, typed, auto }, sender) {
-    return change(state => {
+    return change(async state => {
       const own = state.tabs[sender.tab.id]
       if (!own || !isItsForm(own, sender.url)) return { ok: false }
+      await noteAttempt(own.vacancy.id)
       own.submitted = { answers, typed, auto: auto === true, at: Date.now() }
       return { ok: true }
     })

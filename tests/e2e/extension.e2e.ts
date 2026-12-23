@@ -82,7 +82,8 @@ test('three forms are filled in, sent only by the person and appear in the list'
   // A remote vacancy without a country: whether a visa is needed is for the person to say.
   assert.deepEqual([await ashby.locator('._active_1').allInnerTexts(), await ashby.locator('.job-helper-open').allInnerTexts()].map(list => list.map(entry => entry.replace(/\s+/g, ' '))), [['Yes'], ['Will you require sponsorship for a visa? YesNo']])
   assert.equal(await lever.locator('.job-helper-open').count(), 0)
-  assert.equal(await greenhouse.locator('.job-helper-open').count(), 1)
+  // Yellow: the salary that nobody has given yet, and two short facts that the AI took from the CV.
+  assert.equal(await greenhouse.locator('.job-helper-open').count(), 3)
   assert.match(await panel(greenhouse).innerText(), /1 question is for you/)
   // Nothing has been sent and nothing is written down yet.
   assert.deepEqual((await api<JobsState>('GET', '')).applications, [])
@@ -159,6 +160,9 @@ test('one chosen vacancy: only its form is opened, a second click shows the same
 async function automatic() {
   for (const tab of context.pages().slice(1)) await tab.close()
   await site.db.query('DELETE FROM applications')
+  // The extension itself remembers what was sent, so that nothing goes out twice.
+  const [worker] = context.serviceWorkers()
+  await worker!.evaluate("chrome.storage.local.clear()")
   await site.db.query("UPDATE applicants SET learned = '{}'")
   const { applicant } = await api<JobsState>('GET', '')
   await api('PUT', '/applicant', { wishes: { ...applicant!.wishes, autoSend: false } })
@@ -248,6 +252,13 @@ test('sending without the person: a captcha and a company that does not confirm 
   await panel(silent).filter({ hasText: 'has not confirmed' }).waitFor()
   await silent.waitForTimeout(4500)
   assert.ok(silent.url().endsWith('/apply'))
+  // The same in a new tab on the next start.
+  await silent.close()
+  await page.locator('.band .primary.large').click()
+  const later = await formOf('lever')
+  await panel(later).filter({ hasText: 'has not confirmed' }).waitFor()
+  await later.waitForTimeout(4500)
+  assert.ok(later.url().endsWith('/apply'))
   assert.deepEqual(await applications(), [])
 })
 

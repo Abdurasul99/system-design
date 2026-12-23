@@ -95,10 +95,10 @@
   document.head.append(mark)
   const LAST_SECONDS = 8
   /** Seconds until this form is sent without you; `sending`: it was sent and the company has not answered yet. */
-  let open = [], countdown = 0, sending = false, refused = job.unattended && !job.auto && Boolean(job.submitted)
+  let open = [], countdown = 0, sending = false, refused = Boolean(job.tried)
   const trouble = answer?.error || cv?.error
   /** A short fact that the AI took from the CV and that nobody has looked at. */
-  const doubtful = () => (job.unattended ? fields.filter(field => guessed.has(field.id) && filled.has(field.id) && formFields.valueOf(field) === filled.get(field.id)) : [])
+  const doubtful = () => fields.filter(field => guessed.has(field.id) && filled.has(field.id) && formFields.valueOf(field) === filled.get(field.id))
   /** Proving that you are a person is up to you. */
   const captcha = () => ![...document.querySelectorAll('[name$="captcha-response"], [name="cf-turnstile-response"]')].some(area => area.value)
     && [...document.querySelectorAll('iframe[src*="captcha"], iframe[src*="turnstile"], iframe[title*="captcha" i]')].some(frame => { const { width, height } = frame.getBoundingClientRect(); return width > 100 && height > 50 && !frame.closest('.grecaptcha-badge') && frame.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) })
@@ -124,7 +124,7 @@
     const all = fields.filter(field => field.kind !== 'cv').map(field => ({ field, question: field.label, answer: formFields.valueOf(field).slice(0, 19_000) })).filter(entry => entry.answer)
     const pair = ({ question, answer }) => ({ question, answer })
     submittedAt = Date.now()
-    // A guess of the AI that you have sent yourself is confirmed, so it is remembered like your own answer.
+    // A guess of the AI was marked in yellow. When you send it yourself it is confirmed and remembered like your own answer.
     return send({ type: 'submitting', auto, answers: all.map(pair), typed: auto ? [] : all.filter(entry => filled.get(entry.field.id) !== entry.answer || guessed.has(entry.field.id)).map(pair) })
   }
   const complete = () => { check(); return !trouble && !open.length && !doubtful().length && !captcha() }

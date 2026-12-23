@@ -180,6 +180,9 @@ const NEAR: Partial<Record<Role, Partial<Record<VacancyRole, number>>>> = {
 const SOFT = new Set(['Git', 'Agile', 'Testing', 'Data structures', 'Distributed systems'])
 /** Below this a vacancy is another profession. */
 const SAME_CRAFT = 10
+const closeness = (roles: Role[], role: VacancyRole) => Math.max(0, ...roles.map(own => (own === role ? POINTS.role : NEAR[own]?.[role] ?? 0)))
+/** The professions whose vacancies can be shown to a person at all. */
+export const relatedRoles = (roles: Role[]) => ([...ROLES, 'software'] as VacancyRole[]).filter(role => closeness(roles, role) >= SAME_CRAFT)
 /** That is what a recruiter checks first; nobody outside the company knows the exact rule. The page explains it with the same numbers. */
 export const POINTS = { role: 30, years: 30, skills: 40 } as const
 /** Points for experience: this many years are missing at most. */
@@ -192,7 +195,7 @@ export const LIMITS: Record<FitLimit, number> = { graduates: 50, title: 60, leve
 export function fitOf(profile: Profile, facts: Pick<Facts, 'authorizedIn'>, vacancy: Pick<Vacancy, 'title' | 'role' | 'years' | 'skills' | 'countries' | 'limits'>): Fit {
   const has = (skill: string) => profile.skills.includes(skill)
   const have = vacancy.skills.filter(has), lack = vacancy.skills.filter(skill => !has(skill) && !SOFT.has(skill)), asked = have.length + lack.length
-  const role = Math.max(0, ...profile.roles.map(own => (own === vacancy.role ? POINTS.role : NEAR[own]?.[vacancy.role] ?? 0)))
+  const role = closeness(profile.roles, vacancy.role)
   const language = vacancy.limits.find(limit => limit.startsWith('language:') && !profile.languages.includes(limit.slice(9)))
   const free = vacancy.countries.some(code => facts.authorizedIn?.includes(code))
   const blocked = role < SAME_CRAFT ? 'role' : vacancy.limits.includes('us_person') && !facts.authorizedIn?.includes('US') ? 'us_person' : vacancy.limits.includes('no_visa') && !free ? 'no_visa' : language ?? null
@@ -223,6 +226,7 @@ function agePenalty(postedAt: string | null, now: number) {
   const days = postedAt ? (now - Date.parse(postedAt)) / DAY_MS : 100
   return days <= 14 ? 0 : days <= 30 ? 3 : days <= 90 ? 7 : days <= 180 ? 12 : days <= 365 ? 18 : 25
 }
+export const rolesOf = ({ profile, wishes }: Pick<Applicant, 'profile' | 'wishes'>) => (wishes.roles.length ? wishes.roles : profile.roles)
 /** The best vacancies in the order to apply: at most a few per company, nothing that was already sent or skipped. */
 export function matchAll(applicant: Pick<Applicant, 'profile' | 'facts' | 'wishes'> & Partial<Pick<Applicant, 'contacts'>>, vacancies: Vacancy[], applications: Pick<Application, 'vacancyId' | 'company' | 'status' | 'appliedAt'>[], now = Date.now()) {
   const { profile, facts, wishes } = applicant
@@ -230,7 +234,7 @@ export function matchAll(applicant: Pick<Applicant, 'profile' | 'facts' | 'wishe
   const perCompany = new Map<string, number>()
   for (const entry of applications) if (entry.status !== 'skipped' && now - Date.parse(entry.appliedAt) < RECENT_MS) perCompany.set(key(entry.company), (perCompany.get(key(entry.company)) ?? 0) + 1)
   const counts = { all: vacancies.length, fit: 0, below: 0, blocked: 0, faang: 0 }
-  const wanted = { ...profile, roles: wishes.roles.length ? wishes.roles : profile.roles }
+  const wanted = { ...profile, roles: rolesOf(applicant) }
   const suitable: Match[] = []
   for (const vacancy of vacancies) {
     if (!regionsOf(vacancy).some(region => wishes.regions.includes(region))) continue

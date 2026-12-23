@@ -49,6 +49,34 @@ test('collecting: after a change of the rules every open vacancy is read again',
   assert.equal(await store.isStale(), false)
 })
 
+test('collecting: a letter that is cut in half or empty does not lose the whole company', async t => {
+  const { db } = await setup(t)
+  const boards = published()
+  // The stored text ends in the middle of this sign, which PostgreSQL refuses.
+  boards.octoenergy[0]!.description = `<p>${'a'.repeat(3999)}\u{1F680} Node.js</p>`
+  boards.octoenergy[0]!.text = 'Software Engineer, Backend\u0000'
+  await new JobStore(db, fakeBoards(boards), THREE_BOARDS).refresh()
+  const [row] = await db.query<{ title: string; body: string }>("SELECT title, body FROM vacancies WHERE company = 'Octopus Energy'")
+  assert.equal(row!.title, 'Software Engineer, Backend')
+  assert.ok(row!.body.length > 3900)
+})
+
+test('the page reads only vacancies of the own and of related professions, and still says how many there are', async t => {
+  const { db, json, state } = await ready(t)
+  await db.query("INSERT INTO vacancies (source, board, company, external_id, title, location, url, form_url, body, role, skills, countries, limits, remote) VALUES ('lever', 'x', 'X', 'x1', 'Embedded Engineer', 'Seoul', 'https://x.test', 'https://x.test', '', 'embedded', '{}', '{KR}', '{}', false)")
+  const asked: unknown[][] = [], store = new JobStore({ ...db, query: (async (sql: string, values?: Parameters<typeof db.query>[1]) => { const rows = await db.query(sql, values); if (sql.includes('role = ANY')) asked.push([values, rows.length]); return rows }) as typeof db.query }, fakeBoards(), THREE_BOARDS)
+  const [{ id }] = await db.query<{ id: number }>('SELECT user_id AS id FROM applicants') as [{ id: number }]
+  const seen = await store.overview(id)
+  assert.equal(seen.counts.all, state.counts.all + 1)
+  assert.deepEqual([asked.length, asked[0]![1]], [1, state.counts.all])
+  assert.deepEqual(seen.matches.map(match => match.id), (await json<JobsState>('GET', '/api/jobs')).matches.map(match => match.id))
+  // Read once for the same professions, again for others.
+  await store.overview(id)
+  assert.equal(asked.length, 1)
+  await store.saveAbout(id, { wishes: { roles: ['embedded'] } })
+  assert.deepEqual([(await store.overview(id)).matches.length + (await store.overview(id)).counts.below, asked.length], [1, 2])
+})
+
 test('collecting: a company that does not answer keeps its vacancies, two servers do not collect together', async t => {
   const { db } = await setup(t)
   const get = fakeBoards(), store = new JobStore(db, get, THREE_BOARDS)
