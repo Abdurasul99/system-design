@@ -1,5 +1,7 @@
 // Solving problems in the browser: the editor, both languages, mistakes, code that never ends, and what is remembered.
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { after, before, describe, test } from 'node:test'
 import { problemById } from '../../src/web/content/problems/index.ts'
 import { editor, openPage, settled, solve, startSite, type Site } from './site.ts'
@@ -56,19 +58,29 @@ describe('solving a problem', { concurrency: 2 }, () => {
     assert.deepEqual(complaints, [])
   })
 
-  test('the code cannot reach the network, the page or the storage', async () => {
-    const { page, verdict, context } = await start()
-    const asked: string[] = []
-    context.on('request', request => { if (/evil|api\/me/.test(request.url())) asked.push(request.url()) })
-    await solve(page, `function twoSum() {
+  test('the code cannot reach the network, the page or the storage', async t => {
+    // Another site that writes down every request that really arrives.
+    const arrived: string[] = []
+    const other = createServer((request, response) => { arrived.push(request.url!); response.writeHead(200, { 'content-type': 'text/javascript', 'access-control-allow-origin': '*' }).end('export default 1') })
+    await new Promise<void>(resolve => other.listen(0, '127.0.0.1', resolve))
+    t.after(() => other.close())
+    const address = `http://127.0.0.1:${(other.address() as AddressInfo).port}`
+    const { page, verdict } = await start()
+    // The page itself can reach it, so silence later means that the worker cannot.
+    await page.evaluate(url => import(url), `${address}/page.js`)
+    assert.deepEqual(arrived, ['/page.js'])
+    await solve(page, `async function twoSum() {
       const found = [];
       for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Worker', 'indexedDB', 'caches', 'document', 'localStorage']) if (globalThis[name] !== undefined) found.push(name);
-      try { new Worker('https://evil.test/x.js') } catch {}
-      import('https://evil.test/x.js').catch(() => {});
+      await import('${address}/worker.js').then(() => found.push('import'), () => {});
       return found;
     }`)
     assert.match(await verdict(), /Твой ответ\s+\[\]/)
-    assert.deepEqual(asked.filter(url => url.includes('api/me')), [])
+    // Python reaches the same worker through its `js` module.
+    await solve(page, `import js\ndef two_sum(nums, target):\n    js.eval("import('${address}/python.js').catch(() => {})")\n    return [hasattr(js, "fetch") and js.fetch is not None and str(js.fetch) != "undefined"]`, 'Python')
+    await page.waitForFunction(() => document.querySelector('.verdict')?.textContent?.includes('False'), null, { timeout: 40_000 })
+    await page.waitForTimeout(300)
+    assert.deepEqual(arrived, ['/page.js'])
   })
 
   test('looking at the solution brings the problem back tomorrow', async () => {
@@ -103,12 +115,14 @@ describe('solving a problem', { concurrency: 2 }, () => {
     assert.deepEqual(complaints, [])
   })
 
-  test('two people in one browser do not see the drafts of each other', async () => {
+  test('two people in one browser do not see the drafts of each other, also when the server does not answer', async () => {
     const { page, context } = await start('practice/code/subsets')
     await solve(page, 'function subsets() { return "mine" }')
     await page.locator('.verdict').waitFor()
     await context.clearCookies()
     await context.addCookies((await site.person('second-coder')).cookies)
+    await context.route('**/api/lessons', route => route.abort())
+    await context.route('**/api/notes/**', route => route.abort())
     await page.goto('about:blank')
     await page.goto(`${site.url}#/practice/code/subsets`)
     await editor(page)

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import Anthropic from '@anthropic-ai/sdk'
+import { WORKER_POLICY } from '../../src/server/app.ts'
 import { Ai, claude, costUsd } from '../../src/server/ai/client.ts'
 import { urlKey, verify } from '../../src/server/ai/research.ts'
 import { practiceFor } from '../../src/server/leetcode.ts'
@@ -234,4 +236,9 @@ test('a review remembers when it was made', async t => {
   assert.equal((await store.get(id, 'en'))!.reviewedAt, null)
   await store.review(id, true)
   assert.ok(Math.abs(Date.parse((await store.get(id, 'en'))!.reviewedAt!) - Date.now()) < 60_000)
+})
+
+test('the worker that runs code of people gets the same limits on both hosts', () => {
+  assert.ok(readFileSync('scripts/vercel.mjs', 'utf8').includes(WORKER_POLICY))
+  assert.doesNotMatch(WORKER_POLICY, /https?:|\*|data:|blob:/)
 })

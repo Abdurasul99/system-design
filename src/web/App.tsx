@@ -16,7 +16,7 @@ import { QuestionPage } from './pages/QuestionPage.tsx'
 import { Questions } from './pages/Questions.tsx'
 import { Today } from './pages/Today.tsx'
 import { Training } from './pages/Training.tsx'
-import { loadLang, saveLang, syncLessons } from './progress.ts'
+import { draftsOf, loadLang, saveLang, syncLessons } from './progress.ts'
 
 const NAV = [
   ['', 'today', 'Сегодня|Today|오늘'], ['companies', 'building', 'Компании|Companies|회사'], ['questions', 'list', 'Вопросы|Questions|질문'], ['practice', 'chat', 'Тренировка|Practice|연습'], ['learn', 'book', 'Обучение|Learn|학습'], ['jobs', 'case', 'Работа|Jobs|채용'],
@@ -68,6 +68,7 @@ export function App() {
   }, [])
   const load = useCallback(() => {
     api<Me>('GET', '/me').then(async account => {
+      draftsOf(account.id)
       // Lessons also work without their copy in the account.
       await syncLessons(account.id).catch(() => {})
       setMe(account)
@@ -98,7 +99,7 @@ export function App() {
       <main className={!me && problem === 'unauthorized' ? 'bare' : ''} inert={covered}>
         {!me ? (problem === 'unauthorized' ? <Login onDone={load} />
           : problem && <div className="empty"><p>{t(ERROR_TEXT[problem] ?? ERROR_TEXT.failed!)}</p><button className="primary" onClick={load}>{t('Повторить|Retry|다시 시도')}</button></div>
-        ) : page === 'account' ? <AccountPage me={me} onLogout={() => { location.hash = ''; setMe(null); setProblem('unauthorized') }} />
+        ) : page === 'account' ? <AccountPage me={me} onLogout={() => { location.hash = ''; draftsOf(null); setMe(null); setProblem('unauthorized') }} />
           : page === 'companies' ? (item ? <CompanyPage key={item} name={decode(item)} /> : <Companies />)
           : page === 'questions' ? (item ? <QuestionPage key={item} id={item} /> : <Questions params={params} />)
           : page === 'practice' ? (interview ? <Mock key={item} id={item!} /> : <Training tab={item} item={detail} params={params} />)

@@ -5,9 +5,9 @@ import { preparePython, runPython, type Python } from './python.ts'
 
 const post = postMessage as (report: Report) => void
 
-/** The site and the internet are out of reach for the code, for example for one copied from somewhere. */
+/** The site is out of reach for the code, for example for one copied from somewhere. Other sites are closed by the policy that the server sends with this file, also for `import`. */
 function closeTheDoors() {
-  for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'WebSocketStream', 'WebTransport', 'EventSource', 'Worker', 'SharedWorker', 'BroadcastChannel', 'indexedDB', 'caches', 'importScripts', 'Request', 'cookieStore']) {
+  for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'WebSocketStream', 'WebTransport', 'EventSource', 'Worker', 'SharedWorker', 'BroadcastChannel', 'indexedDB', 'caches', 'importScripts', 'Request', 'cookieStore', 'FontFace', 'webkitRequestFileSystem', 'webkitRequestFileSystemSync']) {
     for (let place: object | null = globalThis; place; place = Object.getPrototypeOf(place) as object | null) {
       if (Object.hasOwn(place, name)) Object.defineProperty(place, name, { value: undefined, configurable: false, writable: false })
     }

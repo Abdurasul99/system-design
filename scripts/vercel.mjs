@@ -18,6 +18,8 @@ writeFileSync(`${out}/config.json`, JSON.stringify({
   version: 3,
   routes: [
     { src: '/assets/(.*)', headers: { 'cache-control': 'public, max-age=31536000, immutable' }, continue: true },
+    // The person's code runs in this worker. The same text is in src/server/app.ts.
+    { src: '/assets/worker-(.*)', headers: { 'content-security-policy': "default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'self'" }, continue: true },
     { src: '/api/(.*)', dest: '/api' },
     { handle: 'filesystem' },
   ],

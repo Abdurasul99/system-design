@@ -57,6 +57,9 @@ export interface AppDeps {
   vacancies?: Fetch
 }
 
+/** What the browser allows the worker that runs the person's code: nothing from other sites, not even with `import`. The same text is in scripts/vercel.mjs. */
+export const WORKER_POLICY = "default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'self'"
+
 export async function createApp({ db, store, ai, requireLogin, serverless, vacancies }: AppDeps) {
   const app = new Hono<{ Variables: { account: Account } }>()
   const accounts = new Accounts(db)
@@ -433,6 +436,7 @@ export async function createApp({ db, store, ai, requireLogin, serverless, vacan
 
   app.all('/api/*', c => c.json({ error: 'not_found' }, 404))
   const dist = path.join(ROOT, 'dist')
+  app.use('/assets/*', async (c, next) => { await next(); if (c.req.path.startsWith('/assets/worker-')) c.res.headers.set('content-security-policy', WORKER_POLICY) })
   if (existsSync(dist)) app.use('/*', compress(), serveStatic({ root: path.relative(process.cwd(), dist) || '.' }))
   return app
 }
