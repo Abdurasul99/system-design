@@ -105,6 +105,14 @@ test('answers: facts first, the AI only for open questions and without contacts'
   assert.doesNotMatch(JSON.stringify(requests), /First Name|I certify/)
 })
 
+test('saving one part leaves the others alone, also while the AI is reading the CV', async t => {
+  const { json, state } = await ready(t, [text({ company: 'Example Mobility', title: '', since: '', school: '', degree: '', discipline: '' })])
+  const { wishes, contacts } = state.applicant!
+  await Promise.all([json('POST', '/api/jobs/cv/facts'), json('PUT', '/api/jobs/applicant', { wishes: { ...wishes, minFit: 90 } }), json('PUT', '/api/jobs/applicant', { contacts: { ...contacts, city: 'Busan' } })])
+  const { applicant } = await json<JobsState>('GET', '/api/jobs')
+  assert.deepEqual([applicant!.wishes.minFit, applicant!.contacts.city, applicant!.facts.company, applicant!.facts.authorizedIn, applicant!.wishes.hideFaang], [90, 'Busan', 'Example Mobility', ['KR'], true])
+})
+
 test('the AI does not get a CV whose owner has no name yet', async t => {
   const { call, json, requests, state } = await ready(t)
   await call('PUT', '/api/jobs/applicant', { ...about(state.applicant!), contacts: { ...state.applicant!.contacts, lastName: '' } })
@@ -148,6 +156,10 @@ test('tracking: status, note, an application from elsewhere, a skipped vacancy t
   const own = await json<Application>('POST', '/api/jobs/applications', { company: 'Wanted Lab', title: 'Backend', url: 'https://www.wanted.co.kr/wd/1' })
   const changed = await json<Application>('PUT', `/api/jobs/applications/${own.id}`, { status: 'interview', note: ' Friday 15:00 ' })
   assert.deepEqual([changed.status, changed.note], ['interview', 'Friday 15:00'])
+  // Two fields changed at the same moment do not undo each other.
+  await Promise.all([call('PUT', `/api/jobs/applications/${own.id}`, { note: 'Monday' }), call('PUT', `/api/jobs/applications/${own.id}`, { status: 'offer' })])
+  const both = (await json<JobsState>('GET', '/api/jobs')).applications.find(entry => entry.id === own.id)!
+  assert.deepEqual([both.status, both.note], ['offer', 'Monday'])
   assert.equal((await call('POST', '/api/jobs/applications', { company: 'X', title: 'Y', url: 'javascript:alert(1)' })).status, 400)
   assert.equal((await call('PUT', '/api/jobs/applications/999', { status: 'offer', note: '' })).status, 404)
   const { id } = state.matches[0]!

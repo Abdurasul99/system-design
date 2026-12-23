@@ -55,8 +55,9 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
     if (!isNamed(person.contacts)) return c.json({ error: 'no_facts' }, 409)
     try {
       const found = await factsIn(ai.for(c.var.account), person, c.req.raw.signal)
-      const { contacts, profile, facts, wishes } = person
-      await jobs.saveAbout(c.var.account.id, { contacts, profile, wishes, facts: { ...facts, ...Object.fromEntries(Object.entries(found).filter(([field]) => !facts[field as keyof typeof found])) } })
+      // The AI takes some seconds; what the person has changed meanwhile counts.
+      const { facts } = await jobs.applicant(c.var.account.id) ?? person
+      await jobs.saveAbout(c.var.account.id, { facts: { ...facts, ...Object.fromEntries(Object.entries(found).filter(([field]) => !facts[field as keyof typeof found])) } })
     } catch (error) { const { body, status } = aiFailure(error); return c.json(body, status) }
     return c.json(await jobs.overview(c.var.account.id))
   })
@@ -69,7 +70,7 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
   })
   app.post('/api/jobs/cv/delete', async c => { await jobs.forget(c.var.account.id); return c.json(await jobs.overview(c.var.account.id)) })
   app.put('/api/jobs/applicant', async c => {
-    const saved = await jobs.saveAbout(c.var.account.id, about.parse(await c.req.json()))
+    const saved = await jobs.saveAbout(c.var.account.id, about.partial().parse(await c.req.json()))
     return saved ? c.json(await jobs.overview(c.var.account.id)) : c.json({ error: 'no_cv' }, 409)
   })
 
@@ -126,7 +127,7 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
     return c.json(application, 201)
   })
   app.put('/api/jobs/applications/:id', async c => {
-    const body = z.object({ status: z.enum(APPLICATION_STATUSES), note: z.string().trim().max(2000) }).parse(await c.req.json())
+    const body = z.object({ status: z.enum(APPLICATION_STATUSES).nullable().default(null), note: z.string().trim().max(2000).nullable().default(null) }).parse(await c.req.json())
     const id = toId(c.req.param('id')), changed = id === null ? null : await jobs.change(c.var.account.id, id, body.status, body.note)
     return changed ? c.json(changed) : c.json({ error: 'not_found' }, 404)
   })

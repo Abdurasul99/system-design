@@ -109,22 +109,25 @@ test('the AI never sees who the person is', () => {
   assert.match(korean, /A사/)
   assert.doesNotMatch(korean, /성명|이력서|홍길동/)
   assert.match(korean, /Node\.js/)
-  for (const head of ['홍길동', '홍 길 동', '이름: 홍길동', 'Hong Gildong (홍길동)\n이름 : 홍길동']) assert.doesNotMatch(withoutContacts(`${head}\nBackend\n경력\nA사\n홍길동이 만든 서비스, 홍길동님`, EMPTY_CONTACTS), /홍길동/, head)
+  for (const head of ['홍길동', '홍 길 동', '이름: 홍길동', 'Hong Gildong (홍길동)\n이름 : 홍길동', '홍길동 (Hong Gildong)', '홍길동 | 백엔드 개발자', '홍길동 - 백엔드 개발자', '백엔드 개발자   홍길동']) assert.doesNotMatch(withoutContacts(`${head}\nBackend\n경력\nA사\n홍길동이 만든 서비스, 홍길동님`, EMPTY_CONTACTS), /홍길동/, head)
   const russian = withoutContacts('Гон Гиль Дон\nСеул\n\n\nОпыт работы\nКомпания А\nГон Гиль Дон писал на Node.js\nФИО: Гон Гиль Дон', { ...EMPTY_CONTACTS, firstName: 'Gildong', lastName: 'Hong' })
   assert.match(russian, /Компания А/)
   assert.doesNotMatch(russian, /Гиль|Гон|Дон/)
   assert.doesNotMatch(withoutContacts('John Smith\njust a text without headings', EMPTY_CONTACTS), /John/)
+  for (const [head, surname] of [['И.И. Иванов', 'Иванов'], ['Иванов И. И.', 'Иванов'], ['J.R. Smith', 'Smith'], ['J.R.Smith Jones', 'Jones'], ["Seán O'Brien-Lee", "O'Brien-Lee"]] as const) assert.ok(!withoutContacts(`${head}\nBackend\nExperience\nCompany A\nProject led by ${surname}, Node.js`, EMPTY_CONTACTS).includes(surname), head)
+  assert.equal(contactsIn('Node.js React\nJ.R. Smith').lastName, 'Smith')
   assert.ok(!isNamed({ ...contacts, lastName: ' ' }))
 })
 
 test('a CV made to keep the server busy is read in a moment', async () => {
   const xml = (text: string) => zipSync({ 'word/document.xml': strToU8(text) })
   const long = (part: string, size = 2_900_000) => part.repeat(Math.ceil(size / part.length))
-  for (const part of ['<', '<a', ' ', '1 ', 'a', 'jan', 'jan ', '2020 ', '2020-', 'a@', 'a.', 'a-', '+1 ', '(1', 'A ', 'http://', 'github.com/', '\n ', '\t', 'Seoul, ', '1'.padEnd(5000), 'address ', '年', 'years of ']) {
+  const names = (label: string) => Array.from({ length: 6000 }, (_, n) => `${label}: A${n.toString(36)} B${n.toString(36)} C${n.toString(36)}`).join('\n')
+  for (const part of [names('name'), names('이름'), Array.from({ length: 9000 }, (_, n) => `가${String.fromCharCode(0xac00 + n)}나`).join('|'), '<', '<a', ' ', '1 ', 'a', 'jan', 'jan ', '2020 ', '2020-', 'a@', 'a.', 'a-', '+1 ', '(1', 'A ', 'http://', 'github.com/', '\n ', '\t', 'Seoul, ', '1'.padEnd(5000), 'address ', '年', 'years of ']) {
     for (const [kind, file] of [['txt', strToU8(long(part) + 'x')], ['docx', xml(long(part, 4_900_000) + 'x')]] as const) {
       const started = performance.now(), text = await readCv(file, kind)
       const found = contactsIn(text)
-      profileIn(text, NOW); withoutContacts(text, { ...found, firstName: 'Aziz', lastName: 'Karimov' })
+      profileIn(text, NOW); withoutContacts(text, { ...found, firstName: 'Aziz', lastName: Array.from({ length: 60 }, (_, n) => `K${n}`).join(' ') })
       const took = performance.now() - started
       assert.ok(took < 1500, `${JSON.stringify(part.slice(0, 12))} as ${kind}: ${Math.round(took)} ms`)
     }

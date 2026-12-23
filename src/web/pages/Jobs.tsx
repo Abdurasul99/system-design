@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type DragEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { APPLICATION_STATUSES, COUNTRY_NAMES, isNamed, missingFacts, REGIONS, ROLES, SKILLS, type Applicant, type Application, type ApplicationStatus, type JobsState, type Match, type Region, type Role } from '../../shared/jobs.ts'
 import { api, ApiError, errorCode } from '../api.ts'
 import { formatDate, Icon, Logo, Notice, Strip } from '../components/ui.tsx'
@@ -95,8 +95,8 @@ const toBase64 = (file: File) => new Promise<string>((resolve, reject) => {
   reader.onerror = () => reject(new Error('unreadable'))
   reader.readAsDataURL(file)
 })
-/** Everything the server keeps about the person, with one part changed. */
-const save = ({ contacts, profile, facts, wishes }: Applicant, part: Partial<Applicant>) => api<JobsState>('PUT', '/jobs/applicant', { contacts, profile, facts, wishes, ...part })
+/** Only the changed parts are sent; the server keeps the others. */
+const save = (parts: Partial<Pick<Applicant, 'contacts' | 'profile' | 'facts' | 'wishes'>>) => api<JobsState>('PUT', '/jobs/applicant', parts)
 
 // ---- Before there is a CV ----
 
@@ -238,8 +238,21 @@ function Checks<Value extends string>({ legend, names, chosen, onChange }: { leg
 }
 function Filter({ applicant, run }: { applicant: Applicant; run: Run }) {
   const { t } = useT()
-  const { wishes } = applicant
-  const change = (part: Partial<typeof wishes>) => run(() => save(applicant, { wishes: { ...wishes, ...part } }))
+  // A choice is visible at once. Quick choices are saved one after another, each with everything chosen so far.
+  const [wishes, setWishes] = useState(applicant.wishes)
+  const latest = useRef(wishes), stored = useRef(wishes), line = useRef<Promise<unknown>>(Promise.resolve()), waiting = useRef(0)
+  useEffect(() => {
+    stored.current = applicant.wishes
+    if (!waiting.current) setWishes(latest.current = applicant.wishes)
+  }, [applicant.wishes])
+  const change = (part: Partial<typeof wishes>) => {
+    setWishes(latest.current = { ...latest.current, ...part })
+    waiting.current++
+    line.current = line.current.then(() => run(() => save({ wishes: latest.current }))).then(done => {
+      waiting.current--
+      if (!done) setWishes(latest.current = stored.current)
+    })
+  }
   const number = (field: 'perDay' | 'perCompany', max: number) => ({ type: 'number', min: 1, max, defaultValue: wishes[field], onBlur: (event: { target: HTMLInputElement }) => { const value = Math.round(Number(event.target.value)); if (value >= 1 && value <= max) { if (value !== wishes[field]) void change({ [field]: value }) } else event.target.value = String(wishes[field]) } })
   return (
     <details className="panel job-filter">
@@ -293,7 +306,7 @@ function Applications({ list, run }: { list: Application[]; run: Run | null }) {
 }
 function Sent({ entry, run }: { entry: Application; run: Run | null }) {
   const { t, lang } = useT()
-  const change = (part: { status?: ApplicationStatus; note?: string }) => run?.(async () => { await api('PUT', `/jobs/applications/${entry.id}`, { status: entry.status, note: entry.note, ...part }) })
+  const change = (part: { status?: ApplicationStatus; note?: string }) => run?.(async () => { await api('PUT', `/jobs/applications/${entry.id}`, part) })
   return (
     <li className="with-logo">
       <Logo name={entry.company} />
@@ -360,7 +373,7 @@ function Details({ applicant, reading, run, onFile, onNamed }: { applicant: Appl
         const right = event.currentTarget.reportValidity()
         setInvalid(!right)
         // The CV is read only after the name is known, because the name has to be taken out of it first.
-        if (right) void run(() => save(draft, {})).then(done => { if (done && !isNamed(applicant.contacts) && isNamed(draft.contacts)) onNamed() })
+        if (right) void run(() => save({ contacts: draft.contacts, profile: draft.profile, facts: draft.facts })).then(done => { if (done && !isNamed(applicant.contacts) && isNamed(draft.contacts)) onNamed() })
       }}>
         <section><h2>{t('Контакты|Contacts|연락처')}</h2><div className="form">
           {contact('firstName', 'Имя латиницей|First name|이름 (영문)', 'text', 'given-name')}{contact('lastName', 'Фамилия латиницей|Last name|성 (영문)', 'text', 'family-name')}{contact('email', 'Почта|E-mail|이메일', 'email', 'email')}{contact('phone', 'Телефон с кодом страны|Phone with country code|전화번호 (국가 번호 포함)', 'tel', 'tel')}

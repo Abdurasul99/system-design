@@ -95,9 +95,11 @@ export class JobStore {
       ON CONFLICT (user_id) DO UPDATE SET contacts = $2, profile = $3, facts = $4, wishes = $5, cv_name = $6, cv_file = $7, cv_text = $8, updated_at = now()`,
     [userId, JSON.stringify(about.contacts), JSON.stringify(about.profile), JSON.stringify(about.facts), JSON.stringify(about.wishes), cv.name, cv.base64, cv.text])
   }
-  async saveAbout(userId: number, about: Pick<Applicant, 'contacts' | 'profile' | 'facts' | 'wishes'>) {
-    return (await this.db.query('UPDATE applicants SET contacts = $2, profile = $3, facts = $4, wishes = $5, updated_at = now() WHERE user_id = $1 RETURNING user_id',
-      [userId, JSON.stringify(about.contacts), JSON.stringify(about.profile), JSON.stringify(about.facts), JSON.stringify(about.wishes)])).length > 0
+  /** Parts that are not given stay as they are, so two changes at the same moment do not undo each other. */
+  async saveAbout(userId: number, about: { [Part in 'contacts' | 'profile' | 'facts' | 'wishes']?: Applicant[Part] | undefined }) {
+    const part = (value: unknown) => (value === undefined ? null : JSON.stringify(value))
+    return (await this.db.query('UPDATE applicants SET contacts = coalesce($2::jsonb, contacts), profile = coalesce($3::jsonb, profile), facts = coalesce($4::jsonb, facts), wishes = coalesce($5::jsonb, wishes), updated_at = now() WHERE user_id = $1 RETURNING user_id',
+      [userId, part(about.contacts), part(about.profile), part(about.facts), part(about.wishes)])).length > 0
   }
   async learn(userId: number, answers: Record<string, string>) {
     if (Object.keys(answers).length) await this.db.query('UPDATE applicants SET learned = learned || $2::jsonb WHERE user_id = $1', [userId, JSON.stringify(answers)])
@@ -121,8 +123,8 @@ export class JobStore {
     const id = row?.id ?? (await this.db.query<{ id: number }>('SELECT id FROM applications WHERE user_id = $1 AND vacancy_id = $2', [userId, entry.vacancyId]))[0]!.id
     return { application: (await this.applications(userId, id))[0]!, changed: Boolean(row) }
   }
-  async change(userId: number, id: number, status: ApplicationStatus, note: string) {
-    await this.db.query('UPDATE applications SET status_at = CASE WHEN status = $3 THEN status_at ELSE now() END, status = $3, note = $4 WHERE user_id = $1 AND id = $2', [userId, id, status, note])
+  async change(userId: number, id: number, status: ApplicationStatus | null, note: string | null) {
+    await this.db.query('UPDATE applications SET status_at = CASE WHEN status = coalesce($3::text, status) THEN status_at ELSE now() END, status = coalesce($3::text, status), note = coalesce($4::text, note) WHERE user_id = $1 AND id = $2', [userId, id, status, note])
     return (await this.applications(userId, id))[0] ?? null
   }
 

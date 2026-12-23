@@ -72,6 +72,35 @@ test('the filter: FAANG is off until the person turns it on, the threshold works
   await context.close()
 })
 
+test('quick changes on a slow connection: none of them is lost', async () => {
+  const { page, context } = await open('quick')
+  await context.route('**/api/jobs/appli**', async route => { await new Promise(resolve => setTimeout(resolve, 500)); await route.continue() })
+  await page.locator('.job-filter summary').click()
+  const faang = page.getByLabel(/Не отправлять резюме в FAANG/)
+  await faang.uncheck()
+  await faang.check()
+  await page.getByLabel('Европа').uncheck()
+  await page.getByLabel('Совпадение не ниже').selectOption('80')
+  await page.waitForResponse(response => response.url().endsWith('/jobs/applicant') && response.request().postDataJSON().wishes.minFit === 80)
+  await settled(page)
+  await page.reload()
+  await page.locator('.job-filter summary').click()
+  assert.deepEqual([await faang.isChecked(), await page.getByLabel('Европа').isChecked(), await page.getByLabel('Совпадение не ниже').inputValue()], [true, false, '80'])
+
+  // A note is saved when the field is left, and here it is left by choosing a status.
+  await page.locator('.rows.jobs li').first().getByRole('button', { name: 'Уже отправил' }).click()
+  await page.locator('.job-tabs a', { hasText: 'Мои заявки' }).click()
+  const row = page.locator('.rows.jobs li').first()
+  await row.getByPlaceholder('Заметка').fill('Позвонить')
+  await row.getByRole('combobox').focus()
+  await row.getByRole('combobox').selectOption('reply')
+  await page.waitForTimeout(1500)
+  await page.reload()
+  await row.waitFor()
+  assert.deepEqual([await row.getByRole('combobox').inputValue(), await row.getByPlaceholder('Заметка').inputValue()], ['reply', 'Позвонить'])
+  await context.close()
+})
+
 test('tracking: a sent application, its status and note stay after a reload', async () => {
   const { page, context, complaints } = await open('tracking')
   const row = page.locator('.rows.jobs li', { hasText: 'GitLab' })
