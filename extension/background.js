@@ -53,12 +53,23 @@ async function openMore(state) {
   // Pressing the button again after the goal of the day means "a few more".
   if (!state.goal) state.goal = answer.sent < answer.perDay ? answer.perDay : answer.sent + 10
   const left = state.goal - state.sent - Object.keys(state.tabs).length
-  for (const vacancy of answer.vacancies.slice(0, Math.max(0, left))) {
-    if (!vacancy.formUrl.startsWith('https://') || !vacancyAt(vacancy.formUrl)?.key) { state.seen.push(vacancy.id); continue }
-    const tab = await chrome.tabs.create({ url: vacancy.formUrl, active: false })
-    state.tabs[tab.id] = { vacancy: { id: vacancy.id, company: vacancy.company, title: vacancy.title, formUrl: vacancy.formUrl } }
-    state.seen.push(vacancy.id)
-  }
+  for (const vacancy of answer.vacancies.slice(0, Math.max(0, left))) await openForm(state, vacancy)
+}
+/** Call inside `change`. Answers whether the form was opened. */
+async function openForm(state, vacancy, active = false) {
+  state.seen.push(vacancy.id)
+  if (!vacancy.formUrl.startsWith('https://') || !vacancyAt(vacancy.formUrl)?.key) return false
+  const tab = await chrome.tabs.create({ url: vacancy.formUrl, active })
+  state.tabs[tab.id] = { vacancy: { id: vacancy.id, company: vacancy.company, title: vacancy.title, formUrl: vacancy.formUrl } }
+  return true
+}
+/** One form that you have chosen in the list. Forms that are already open stay as they are. */
+async function openChosen(state, id) {
+  const [opened] = Object.entries(state.tabs).find(([, own]) => own.vacancy.id === id) ?? []
+  if (opened) { await chrome.tabs.update(Number(opened), { active: true }); return null }
+  const answer = await (await api('GET', `next?count=1&only=${id}&since=${encodeURIComponent(startOfDay())}`)).json()
+  Object.assign(state, { sent: answer.sent, goal: state.running && state.goal ? state.goal : answer.perDay })
+  return answer.vacancies.length && await openForm(state, answer.vacancies[0], true) ? null : 'no_vacancy'
 }
 async function showNext(state) {
   const [next] = Object.keys(state.tabs)
@@ -70,10 +81,14 @@ async function showNext(state) {
 
 const handlers = {
   wait: ({ ms }) => new Promise(resolve => setTimeout(resolve, Math.min(Number(ms) || 0, 5000), {})),
-  async start({ lang }, sender) {
+  async start({ lang, vacancy }, sender) {
     if (new URL(sender.url).origin !== SITE) return { error: 'failed' }
     return change(async state => {
       for (const id of Object.keys(state.tabs)) if (!await chrome.tabs.get(Number(id)).catch(() => null)) delete state.tabs[id]
+      if (Number.isSafeInteger(vacancy)) {
+        Object.assign(state, { lang, home: sender.tab.id })
+        return { error: await openChosen(state, vacancy) }
+      }
       Object.assign(state, { running: true, lang, goal: 0, home: sender.tab.id, seen: Object.values(state.tabs).map(tab => tab.vacancy.id) })
       await openMore(state)
       const any = Object.keys(state.tabs).length > 0

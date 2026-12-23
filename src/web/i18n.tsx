@@ -46,6 +46,7 @@ export const ERROR_TEXT: Record<string, string> = {
   no_cv: 'Сначала загрузи резюме.|Upload your CV first.|먼저 이력서를 올리세요.',
   no_facts: 'Сначала дополни анкету: без неё формы не заполнить.|Complete your details first: the forms cannot be filled in without them.|먼저 내 정보를 입력하세요.',
   hidden_company: 'Эта компания скрыта фильтром.|This company is hidden by the filter.|필터로 숨긴 회사입니다.',
+  no_vacancy: 'Эту вакансию уже нельзя открыть: компания закрыла её или ты её отметил.|This vacancy can no longer be opened: the company closed it or you have marked it.|이 공고는 열 수 없습니다. 마감되었거나 이미 표시한 공고입니다.',
   no_vacancies: 'Новых вакансий по фильтру нет. Добавь регионы или снизь порог.|There are no new vacancies for this filter. Add regions or lower the threshold.|필터에 맞는 새 공고가 없습니다. 지역을 추가하거나 기준을 낮추세요.',
   reload: 'Расширение обновилось. Обнови страницу и нажми ещё раз.|The extension was updated. Reload the page and press again.|확장 프로그램이 업데이트되었습니다. 새로고침 후 다시 누르세요.',
   not_found: 'Здесь ничего нет: ссылка устарела.|Nothing here: the link is outdated.|아무것도 없습니다. 오래된 링크입니다.',

@@ -129,6 +129,29 @@ test('three forms are filled in, sent only by the person and appear in the list'
   assert.equal(matches.length, 0)
 })
 
+test('one chosen vacancy: only its form is opened, a second click shows the same tab', { skip }, async () => {
+  // The skipped vacancy of the test before goes back to the list.
+  const skipped = (await api<JobsState>('GET', '')).applications.find(entry => entry.status === 'skipped')!
+  await api('POST', `/applications/${skipped.id}/delete`, {})
+  await page.goto(`${site.url}#/jobs`)
+  await page.reload()
+  const fill = page.locator('.rows.jobs li', { hasText: 'Legora' }).getByRole('button', { name: 'Fill in the form' }), before = context.pages().length
+  await fill.click()
+  const form = await formOf('ashbyhq')
+  await panel(form).filter({ hasText: /yellow/ }).waitFor()
+  assert.equal(await form.locator('[name=_systemfield_name]').inputValue(), 'Aziz Karimov')
+  await page.bringToFront()
+  await fill.click()
+  await page.waitForTimeout(500)
+  assert.equal(context.pages().length, before + 1)
+  await form.close()
+  // Marked in another window meanwhile: the reason stands next to the button.
+  await api('POST', `/vacancies/${skipped.vacancyId}/skip`, {})
+  await fill.click()
+  await page.locator('.job-buttons .notice', { hasText: 'can no longer be opened' }).waitFor()
+  assert.equal(context.pages().length, before)
+})
+
 test('a form that the person opens on their own is left alone', { skip }, async () => {
   const own = await context.newPage()
   await own.goto('http://jobs.lever.co/other/1/apply')

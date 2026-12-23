@@ -22,7 +22,7 @@ export interface Facts {
   /** Tick "I have read the privacy notice" for me */
   privacy: boolean
 }
-export interface Wishes { regions: Region[]; roles: Role[]; minFit: number; perDay: number; perCompany: number; hideFaang: boolean; hidden: string[] }
+export interface Wishes { regions: Region[]; roles: Role[]; minFit: number; perDay: number; perCompany: number; hideFaang: boolean; hidden: string[]; /** Countries the person does not want, although their region is chosen */ exceptCountries: string[] }
 export interface Applicant { contacts: Contacts; profile: Profile; facts: Facts; wishes: Wishes; cvName: string; updatedAt: string }
 
 export interface Vacancy {
@@ -56,40 +56,47 @@ export interface FormField { id: string; label: string; type: (typeof FIELD_TYPE
 // A name and how it is written in texts. Short names that are also ordinary words need a stricter pattern.
 const TECH: [string, RegExp][] = ([
   ['JavaScript', 'javascript|\\bjs\\b|es6'], ['TypeScript', 'typescript'], ['Python', 'python'], ['Java', '\\bjava\\b(?!\\s*script)'], ['Kotlin', 'kotlin'], ['Swift', '\\bswift\\b|swiftui'], ['Objective-C', 'objective-?c'],
-  ['Go', '\\bgolang\\b|\\bGo\\b(?=[,;/)]|\\s+(?:and|or|developer|engineer|services?|microservices|programming|language|experience)\\b)|(?<=[,/(]\\s?)\\bGo\\b(?=[\\s.,/)]|$)|(?<=\\b(?:in|with|or|and|like|using) )Go\\b(?! (?:to|the|above|beyond|live|from))'],
+  ['Go', '\\b[Gg]o[Ll]ang\\b|\\bGo\\b(?=[,;/)]|\\s+(?:and|or|developer|engineer|services?|microservices|programming|language|experience)\\b)|(?<=[,/(]\\s?)\\bGo\\b(?=[\\s.,/)]|$)|(?<=\\b(?:in|with|or|and|like|using) )Go\\b(?! (?:to|the|above|beyond|live|from))'],
   ['Rust', '\\bRust\\b'], ['C++', 'c\\+\\+'], ['C#', 'c#|\\.net\\b'], ['C', '\\bC\\b(?=\\s*(?:,|/)\\s*C\\+\\+)|\\bC (?:language|programming)'], ['PHP', '\\bphp\\b|laravel|symfony'], ['Ruby', '\\bruby\\b|\\brails\\b'], ['Scala', '\\bscala\\b'], ['Elixir', 'elixir'], ['Dart', '\\bdart\\b'], ['SQL', '\\bsql\\b'], ['Bash', '\\bbash\\b|shell script'],
   ['Node.js', 'node\\.?js|\\bnode\\b'], ['NestJS', 'nest\\.?js'], ['Express', 'express\\.?js|\\bExpress\\b(?=[,/)])'], ['Django', 'django'], ['Flask', '\\bflask\\b'], ['FastAPI', 'fastapi'], ['Spring', '\\bspring\\b(?!\\s*20)'],
-  ['React', '\\breact\\b(?!\\s*native)|react\\.?js'], ['React Native', 'react native'], ['Next.js', 'next\\.?js'], ['Vue', '\\bvue(?:\\.?js)?\\b'], ['Angular', 'angular'], ['Svelte', 'svelte'], ['Flutter', 'flutter'], ['Android', 'android'], ['iOS', '\\bios\\b'], ['HTML', '\\bhtml5?\\b'], ['CSS', '\\bcss3?\\b|\\bsass\\b|tailwind'], ['Redux', 'redux'], ['Three.js', 'three\\.?js|webgl'], ['jQuery', 'jquery'],
-  ['PostgreSQL', 'postgres'], ['MySQL', 'mysql|mariadb'], ['MongoDB', 'mongo'], ['Redis', 'redis'], ['Elasticsearch', 'elastic ?search|opensearch'], ['Cassandra', 'cassandra|scylla'], ['DynamoDB', 'dynamo'], ['Oracle', 'oracle (?:db|database)|pl/sql'], ['SQL Server', 'sql server|mssql'], ['SQLite', 'sqlite'], ['ClickHouse', 'clickhouse'], ['Snowflake', '\\bsnowflake\\b'], ['BigQuery', 'bigquery'],
+  ['React', '\\breact\\b(?!\\s*native)|react\\.?js'], ['React Native', 'react native'], ['Next.js', 'next\\.?js'], ['Vue', '\\bvue(?:\\.?js)?\\b'], ['Angular', '\\bangular'], ['Svelte', 'svelte'], ['Flutter', 'flutter'], ['Android', 'android'], ['iOS', '\\bios\\b'], ['HTML', '\\bhtml5?\\b'], ['CSS', '\\bcss3?\\b|\\bsass\\b|tailwind'], ['Redux', 'redux'], ['Three.js', 'three\\.?js|webgl'], ['jQuery', 'jquery'],
+  ['PostgreSQL', 'postgres'], ['MySQL', 'mysql|mariadb'], ['MongoDB', 'mongo'], ['Redis', '\\bredis\\b'], ['Elasticsearch', 'elastic ?search|opensearch'], ['Cassandra', 'cassandra|scylla'], ['DynamoDB', 'dynamo'], ['Oracle', 'oracle (?:db|database)|pl/sql'], ['SQL Server', 'sql server|mssql'], ['SQLite', 'sqlite'], ['ClickHouse', 'clickhouse'], ['Snowflake', '\\bsnowflake\\b'], ['BigQuery', 'bigquery'],
   ['Kafka', 'kafka'], ['RabbitMQ', 'rabbitmq'], ['MQTT', '\\bmqtt\\b'], ['gRPC', 'grpc'], ['GraphQL', 'graphql'], ['REST', '\\brest(?:ful)?\\b(?= ?-?(?:api|service|endpoint|ful|,|/|\\)))|restful'], ['WebSocket', 'web ?sockets?'], ['Microservices', 'micro-?services?'],
   ['Docker', 'docker|containeri[sz]'], ['Kubernetes', 'kubernetes|\\bk8s\\b|\\beks\\b|\\bgke\\b'], ['AWS', '\\baws\\b|amazon web services|\\bec2\\b|\\bs3\\b'], ['GCP', '\\bgcp\\b|google cloud'], ['Azure', '\\bazure\\b'], ['Terraform', 'terraform'], ['Ansible', 'ansible'], ['Linux', '\\blinux\\b|\\bunix\\b|ubuntu'], ['Nginx', 'nginx'], ['CI/CD', 'ci ?/ ?cd|continuous (?:integration|delivery|deployment)|github actions|gitlab ci'], ['Jenkins', 'jenkins'], ['Git', '\\bgit\\b|github|gitlab|bitbucket'], ['Prometheus', 'prometheus'], ['Grafana', 'grafana'], ['Datadog', 'datadog'], ['Serverless', 'serverless|\\blambda\\b'],
   ['Spark', '\\bspark\\b'], ['Airflow', 'airflow'], ['dbt', '\\bdbt\\b'], ['Hadoop', 'hadoop'], ['Flink', 'flink'], ['ETL', '\\betl\\b|data pipelines?'], ['Pandas', 'pandas|numpy'], ['PyTorch', 'pytorch'], ['TensorFlow', 'tensorflow|keras'], ['Machine learning', 'machine learning|deep learning|\\bml\\b'], ['LLM', '\\bllms?\\b|large language model|generative ai|\\brag\\b'], ['Computer vision', 'computer vision|opencv'],
-  ['ROS', '\\bros ?2?\\b(?=[,;/)\\s])'], ['Embedded', 'embedded|firmware|\\brtos\\b'], ['Testing', 'unit test|test automation|\\bjest\\b|pytest|junit|integration tests?'], ['Selenium', 'selenium'], ['Playwright', 'playwright'], ['Cypress', 'cypress'], ['Security', 'penetration test|appsec|owasp'], ['Distributed systems', 'distributed systems?'], ['Data structures', 'data structures|algorithms'], ['Agile', '\\bagile\\b|\\bscrum\\b'], ['Figma', 'figma'],
+  ['ROS', '\\bros ?2?\\b(?=[,;/)\\s])'], ['Embedded', 'embedded (?:software|systems?|linux|devices?|c\\b|engineer|develop)|firmware|\\brtos\\b'], ['Testing', 'unit test|test automation|\\bjest\\b|pytest|junit|integration tests?'], ['Selenium', 'selenium'], ['Playwright', 'playwright'], ['Cypress', 'cypress'], ['Security', 'penetration test|appsec|owasp'], ['Distributed systems', 'distributed systems?'], ['Data structures', 'data structures|algorithms'], ['Agile', '\\bagile\\b|\\bscrum\\b'], ['Figma', 'figma'],
 ] as [string, string][]).map(([name, pattern]) => [name, new RegExp(pattern, name === 'Go' || name === 'C' || name === 'Rust' || name === 'Express' ? '' : 'i')])
 export const SKILLS = TECH.map(([name]) => name)
+/** The languages somebody writes programs in every day, and the frameworks that stand for one: without any of them the work cannot be done from the first week. */
+const CODE = new Set(['JavaScript', 'TypeScript', 'Python', 'Java', 'Kotlin', 'Swift', 'Objective-C', 'Go', 'Rust', 'C++', 'C#', 'C', 'PHP', 'Ruby', 'Scala', 'Elixir', 'Dart', 'Node.js', 'NestJS', 'React', 'Next.js', 'Vue', 'Angular', 'Svelte', 'React Native', 'Flutter', 'Django', 'Flask', 'FastAPI', 'Spring'])
 export const skillsIn = (text: string) => TECH.filter(([, pattern]) => pattern.test(text)).map(([name]) => name)
 
 // ---- Reading a vacancy ----
 
-const NOT_A_DEVELOPER = /\b(sales|account|marketing|recruit\w*|customer|support|success|solutions?|field|pre-?sales|partner|mechanical|electrical|civil|structural|manufacturing|hardware|industrial|process|chemical|optical|thermal|propulsion|facilities|technician|product manager|program manager|project manager|designer|counsel|legal|finance|analyst|accountant|writer|intern program|director|head of|vp|vice president|chief|president|manager|management|asic|fpga|rtl|silicon|analog|circuit|packaging|quality engineer|supplier|commissioning|network operations|network engineer|salesforce|sap|abap|servicenow|netsuite|workday)\b/i
+/** Goes up with every change of the rules below: the stored vacancies are then read again. */
+export const RULES = 2
+
+const NOT_A_DEVELOPER = /\b(sales|account|marketing|recruit\w*|customer|support|success|solutions?|field|pre-?sales|partner|mechanical|electrical|civil|structural|manufacturing|hardware|industrial|process|chemical|optical|thermal|propulsion|facilities|technician|product manager|program manager|project manager|designer|counsel|legal|finance|analyst|accountant|writer|intern program|director|head of|vp|vice president|chief|president|manager|management|asic|fpga|rtl|silicon|analog|circuit|packaging|quality engineer|supplier|commissioning|network operations|network engineer|salesforce|sap|abap|servicenow|netsuite|workday|devrel|developer (?:relations|advoca\w+|outreach|evangelis\w+|marketing)|evangelist|consultant|consulting|talent|compliance|trainer|instructor|enablement|curriculum|cpq|pigment|anaplan|guidewire|peoplesoft|playable ads)\b/i
 const ROLE_OF: [VacancyRole, RegExp][] = [
+  // A "Full Stack Data Scientist" is a scientist first, a "DevOps Engineer, Frontend" runs servers.
+  ['ml', /scientist|data science|researcher/i], ['data', /data analy|analytics engineer/i], ['devops', /dev(?:sec)?ops|site reliability|\bsre\b/i],
   ['fullstack', /full[\s-]?stack|풀스택/i], ['frontend', /front[\s-]?end|\bweb (?:developer|engineer)|\bui engineer|프론트/i], ['mobile', /\bios\b|android|\bmobile\b|react native|flutter/i],
   ['ml', /machine learning|\bml\b|\bai\b|deep learning|computer vision|\bnlp\b|\bllm|applied scientist|research (?:engineer|scientist)|perception/i],
   ['security', /security|appsec|보안|취약점/i], ['qa', /\bqa\b|\bsdet\b|\btest(?:ing)?\b|quality assurance/i], ['embedded', /embedded|firmware|kernel|robotics|compiler|\bgpu\b|autonom|\bdrivers?\b/i],
   ['backend', /back[\s-]?end|server|\bapi\b|백엔드|서버/i], ['data', /data (?:engineer|platform|infrastructure|scientist)|analytics engineer|database/i],
-  ['devops', /devops|reliability|\bsre\b|cloud engineer|infrastructure engineer|platform engineer|production engineer|kubernetes/i],
+  ['devops', /(?<!distributed )systems? (?:engineer|administrator)\b|devops|reliability|\bsre\b|cloud engineer|infrastructure engineer|platform engineer|production engineer|kubernetes/i],
   ['software', /software|developer|programmer|개발자|member of (?:the )?technical staff|\bengineer\b/i],
 ]
 export function roleOf(title: string): VacancyRole | null {
   if (NOT_A_DEVELOPER.test(title)) return null
   const role = ROLE_OF.find(([, pattern]) => pattern.test(title))?.[0] ?? null
   // "Engineer II" of a company that also builds machines says too little; a developer's title names the craft.
-  return role === 'software' && !/software|developer|programmer|개발자|technical staff|engineer(?:ing)?,? (?:i{1,3}|iv|platform|product|infrastructure|payments|core)\b/i.test(title) ? null : role
+  return role === 'software' && !/software|developer|programmer|개발자|technical staff|distributed systems|engineer(?:ing)?,? (?:i{1,3}|iv|platform|product|infrastructure|payments|core)\b/i.test(title) ? null : role
 }
-/** Years of work that a title implies when the text gives no number. */
+/** Years of work that a title implies when the text gives no number; -1: for students and fresh graduates only. */
 function yearsOfTitle(title: string) {
-  if (/\b(intern|internship|working student|인턴)\b/i.test(title)) return -1
-  if (/\b(junior|jr|entry|graduate|new grad|associate|신입|early career)\b/i.test(title)) return 0
+  if (/\b(intern|internship|working student|student worker|campus|co-op|apprentice\w*|trainee|new ?grads?|graduates?)\b|인턴/i.test(title)) return -1
+  if (/\b(junior|jr|entry|associate|early career)\b|신입/i.test(title)) return 0
   if (/\b(staff|principal|distinguished|architect|fellow)\b/i.test(title)) return 8
   if (/\b(lead)\b/i.test(title)) return 7
   if (/\b(senior|sr|시니어)\b|\b(iv|v)\b/i.test(title)) return 5
@@ -115,11 +122,15 @@ const COUNTRIES: [string, string, Region, RegExp][] = ([
   ['GB', 'United Kingdom', 'europe', 'united kingdom|\\buk\\b|london|england|manchester|edinburgh|scotland|belfast|bristol|cambridge, (?:uk|eng)'], ['IE', 'Ireland', 'europe', 'ireland|dublin'], ['DE', 'Germany', 'europe', 'germany|berlin|munich|münchen|hamburg|cologne|frankfurt'], ['FR', 'France', 'europe', 'france|paris'], ['NL', 'Netherlands', 'europe', 'netherlands|amsterdam|rotterdam'], ['ES', 'Spain', 'europe', 'spain|madrid|barcelona|valencia'], ['PT', 'Portugal', 'europe', 'portugal|lisbon|porto\\b'], ['IT', 'Italy', 'europe', 'italy|milan|rome\\b'], ['PL', 'Poland', 'europe', 'poland|warsaw|krakow|kraków|wroclaw'], ['CZ', 'Czechia', 'europe', 'czech|prague|brno'], ['RO', 'Romania', 'europe', 'romania|bucharest|cluj'], ['BG', 'Bulgaria', 'europe', 'bulgaria|sofia'], ['RS', 'Serbia', 'europe', 'serbia|belgrade'], ['HU', 'Hungary', 'europe', 'hungary|budapest'], ['GR', 'Greece', 'europe', 'greece|athens'], ['SE', 'Sweden', 'europe', 'sweden|stockholm|gothenburg'], ['NO', 'Norway', 'europe', 'norway|oslo'], ['DK', 'Denmark', 'europe', 'denmark|copenhagen|aarhus'], ['FI', 'Finland', 'europe', 'finland|helsinki'], ['EE', 'Estonia', 'europe', 'estonia|tallinn'], ['LT', 'Lithuania', 'europe', 'lithuania|vilnius'], ['LV', 'Latvia', 'europe', 'latvia|riga'], ['CH', 'Switzerland', 'europe', 'switzerland|zurich|zürich|geneva'], ['AT', 'Austria', 'europe', 'austria|vienna'], ['BE', 'Belgium', 'europe', 'belgium|brussels'], ['CY', 'Cyprus', 'europe', 'cyprus|limassol'], ['UA', 'Ukraine', 'europe', 'ukraine|kyiv'], ['EU', 'Europe', 'europe', '\\beurope\\b|\\bemea\\b|\\beu\\b'],
   ['CA', 'Canada', 'americas', 'canada|toronto|vancouver|montreal|montréal|ottawa|waterloo|calgary|ontario|british columbia'], ['BR', 'Brazil', 'americas', 'brazil|brasil|são paulo|sao paulo'], ['MX', 'Mexico', 'americas', '(?<!new )mexico|guadalajara'], ['AR', 'Argentina', 'americas', 'argentina|buenos aires'], ['CO', 'Colombia', 'americas', 'colombia\\b|bogot'], ['CL', 'Chile', 'americas', 'chile\\b|santiago'], ['CR', 'Costa Rica', 'americas', 'costa rica'],
   ['AU', 'Australia', 'other', 'australia|sydney|melbourne|brisbane'], ['NZ', 'New Zealand', 'other', 'new zealand|auckland|wellington'], ['ZA', 'South Africa', 'other', 'south africa|cape town|johannesburg'], ['EG', 'Egypt', 'other', 'egypt|cairo'], ['NG', 'Nigeria', 'other', 'nigeria|lagos'], ['KE', 'Kenya', 'other', 'kenya|nairobi'],
-  ['US', 'United States', 'us', 'united states|\\busa?\\b|u\\.s\\.|new york|san francisco|bay area|seattle|austin|boston|chicago|los angeles|denver|atlanta|palo alto|mountain view|sunnyvale|menlo park|san jose(?!, cost)|san mateo|santa clara|washington|\\bnyc\\b|\\bsf\\b|texas|california|colorado|virginia|north america|,\\s*(?:AL|AZ|CA|CO|CT|DC|FL|GA|IL|IN|KY|MA|MD|MI|MN|MO|NC|NJ|NV|NY|OH|OR|PA|RI|TN|TX|UT|VA|WA|WI)\\b(?!, canada)'],
+  ['US', 'United States', 'us', 'united states|\\busa?\\b|u\\.s\\.|new york|san francisco|bay area|seattle|austin|boston|chicago|los angeles|denver|atlanta|palo alto|mountain view|sunnyvale|menlo park|san jose(?!, cost)|san mateo|santa clara|washington|\\bnyc\\b|\\bsf\\b|texas|california|colorado|virginia|michigan|ohio\\b|illinois|florida|massachusetts|pennsylvania|minnesota|arizona|utah\\b|oregon|new jersey|carolina|tennessee|missouri|maryland|wisconsin|north america|,\\s*(?:AL|AZ|CA|CO|CT|DC|FL|GA|IL|IN|KY|MA|MD|MI|MN|MO|NC|NJ|NV|NY|OH|OR|PA|RI|TN|TX|UT|VA|WA|WI)\\b(?!, canada)'],
 ] as [string, string, Region, string][]).map(([code, name, region, pattern]) => [code, name, region, new RegExp(pattern, 'i')])
 export const COUNTRY_NAMES: Record<string, string> = Object.fromEntries(COUNTRIES.map(([code, name]) => [code, name]))
 export const countriesIn = (location: string) => COUNTRIES.filter(([, , , pattern]) => pattern.test(location)).map(([code]) => code)
-export function regionsOf(vacancy: Pick<Vacancy, 'countries' | 'remote'>): Region[] {
+/** "Remote, EMEA" names no country and is still not the whole world. */
+const AREAS: [RegExp, Region[]][] = [[/\bamer\b|\bamericas?\b|\blatam\b/i, ['us', 'americas']], [/\bemea\b|\beurope(?:an)?\b|\beu\b/i, ['europe']], [/\bapac\b|\basia\b/i, ['asia']]]
+export function regionsOf(vacancy: Pick<Vacancy, 'countries' | 'remote' | 'location'>): Region[] {
+  const areas = vacancy.countries.length ? [] : AREAS.filter(([pattern]) => pattern.test(vacancy.location)).flatMap(([, regions]) => regions)
+  if (areas.length) return areas
   if (!vacancy.countries.length) return [vacancy.remote ? 'anywhere' : 'other']
   return [...new Set(COUNTRIES.filter(([code]) => vacancy.countries.includes(code)).map(([, , region]) => region))]
 }
@@ -161,21 +172,29 @@ const NEAR: Partial<Record<Role, Partial<Record<VacancyRole, number>>>> = {
   backend: { software: 27, fullstack: 25, data: 14, devops: 14 }, frontend: { software: 20, fullstack: 25, mobile: 10 }, fullstack: { software: 27, backend: 27, frontend: 27 },
   mobile: { software: 18, frontend: 14 }, data: { software: 16, backend: 16, ml: 16 }, ml: { data: 16, software: 14 }, devops: { software: 14, backend: 12 }, embedded: { software: 18 }, security: { devops: 12 }, qa: { software: 8 },
 }
+/** Texts of vacancies mention these in passing and CVs leave them out, so they never count against a person. */
+const SOFT = new Set(['Git', 'Agile', 'Testing', 'Data structures', 'Distributed systems'])
 /** Below this a vacancy is another profession. */
 const SAME_CRAFT = 10
 /** 0-100: role 30, experience 30, technologies 40. That is what a recruiter checks first; nobody outside the company knows the exact rule. */
-export function fitOf(profile: Profile, facts: Pick<Facts, 'authorizedIn'>, vacancy: Pick<Vacancy, 'role' | 'years' | 'skills' | 'countries' | 'limits'>): Fit {
-  const have = vacancy.skills.filter(skill => profile.skills.includes(skill)), lack = vacancy.skills.filter(skill => !profile.skills.includes(skill))
+export function fitOf(profile: Profile, facts: Pick<Facts, 'authorizedIn'>, vacancy: Pick<Vacancy, 'title' | 'role' | 'years' | 'skills' | 'countries' | 'limits'>): Fit {
+  const has = (skill: string) => profile.skills.includes(skill)
+  const have = vacancy.skills.filter(has), lack = vacancy.skills.filter(skill => !has(skill) && !SOFT.has(skill)), asked = have.length + lack.length
   const role = Math.max(0, ...profile.roles.map(own => (own === vacancy.role ? 30 : NEAR[own]?.[vacancy.role] ?? 0)))
   const language = vacancy.limits.find(limit => limit.startsWith('language:') && !profile.languages.includes(limit.slice(9)))
   const free = vacancy.countries.some(code => facts.authorizedIn?.includes(code))
   const blocked = role < SAME_CRAFT ? 'role' : vacancy.limits.includes('us_person') && !facts.authorizedIn?.includes('US') ? 'us_person' : vacancy.limits.includes('no_visa') && !free ? 'no_visa' : language ?? null
   // Without a number in the text the level is probably in the middle.
   const missing = (vacancy.years ?? 2) - profile.years
-  const years = vacancy.years === -1 ? (profile.years >= 1 ? 6 : 30) : missing <= 0 ? 30 : missing <= 0.5 ? 27 : missing <= 1 ? 21 : missing <= 2 ? 12 : missing <= 3 ? 5 : 0
+  const years = vacancy.years === -1 ? (profile.years >= 1 ? 6 : 30) : (vacancy.years === null || (vacancy.years === 0 && profile.years >= 3)) && missing <= 0 ? 24 : missing <= 0 ? 30 : missing <= 0.5 ? 27 : missing <= 1 ? 21 : missing <= 2 ? 12 : missing <= 3 ? 5 : 0
   // A text with one or two technologies says little about the rest. Nobody knows everything on a long list, so two thirds count as all.
-  const known = vacancy.skills.length < 3 ? 12 + have.length * 8 : Math.min(40, 40 * have.length / vacancy.skills.length / 0.66)
-  return { score: Math.round(role + years + known), have, lack, blocked }
+  const known = asked < 3 ? (have.length ? 12 + have.length * 8 : asked ? 2 : 9) : Math.min(40, 40 * have.length / asked / 0.66)
+  const score = Math.round(role + years + known)
+  // Some things are not made up for by all the others: a much higher level, a programme for graduates, the technology in the title, not one common programming language.
+  const named = score > 60 ? skillsIn(vacancy.title).filter(skill => !SOFT.has(skill)) : []
+  const code = vacancy.skills.filter(skill => CODE.has(skill))
+  const most = vacancy.years === -1 && profile.years >= 2 ? 50 : named.length && !named.some(has) ? 60 : missing > 2 || (code.length && !code.some(has)) ? 65 : 100
+  return { score: Math.min(score, most), have, lack, blocked }
 }
 
 const key = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
@@ -184,9 +203,15 @@ const FAANG = ['meta', 'facebook', 'instagram', 'whatsapp', 'apple', 'amazon', '
 export const isFaang = (company: string) => FAANG.includes(key(company).split(' ')[0]!) || /^google|^meta platforms/.test(key(company))
 export const isHidden = (wishes: Pick<Wishes, 'hideFaang' | 'hidden'>, company: string) => (wishes.hideFaang && isFaang(company)) || wishes.hidden.some(name => key(name) !== '' && key(name) === key(company))
 
-const RECENT_MS = 30 * 86_400_000
+const DAY_MS = 86_400_000
+const RECENT_MS = 30 * DAY_MS
+/** Old advertisements are answered less often: many of them stay open for years. */
+function agePenalty(postedAt: string | null, now: number) {
+  const days = postedAt ? (now - Date.parse(postedAt)) / DAY_MS : 100
+  return days <= 14 ? 0 : days <= 30 ? 3 : days <= 90 ? 7 : days <= 180 ? 12 : days <= 365 ? 18 : 25
+}
 /** The best vacancies in the order to apply: at most a few per company, nothing that was already sent or skipped. */
-export function matchAll(applicant: Pick<Applicant, 'profile' | 'facts' | 'wishes'>, vacancies: Vacancy[], applications: Pick<Application, 'vacancyId' | 'company' | 'status' | 'appliedAt'>[], now = Date.now()) {
+export function matchAll(applicant: Pick<Applicant, 'profile' | 'facts' | 'wishes'> & Partial<Pick<Applicant, 'contacts'>>, vacancies: Vacancy[], applications: Pick<Application, 'vacancyId' | 'company' | 'status' | 'appliedAt'>[], now = Date.now()) {
   const { profile, facts, wishes } = applicant
   const done = new Set(applications.map(entry => entry.vacancyId))
   const perCompany = new Map<string, number>()
@@ -196,6 +221,7 @@ export function matchAll(applicant: Pick<Applicant, 'profile' | 'facts' | 'wishe
   const suitable: Match[] = []
   for (const vacancy of vacancies) {
     if (!regionsOf(vacancy).some(region => wishes.regions.includes(region))) continue
+    if (vacancy.countries.length && vacancy.countries.every(code => wishes.exceptCountries.includes(code))) continue
     const fit = fitOf(wanted, facts, vacancy)
     if (fit.blocked === 'role') continue
     if (isHidden(wishes, vacancy.company)) { if (isFaang(vacancy.company)) counts.faang++; continue }
@@ -203,19 +229,25 @@ export function matchAll(applicant: Pick<Applicant, 'profile' | 'facts' | 'wishe
     if (fit.score < wishes.minFit) { counts.below++; continue }
     if (!done.has(vacancy.id)) suitable.push({ ...vacancy, fit })
   }
-  suitable.sort((a, b) => b.fit.score - a.fit.score || (b.postedAt ?? '').localeCompare(a.postedAt ?? '') || a.id - b.id)
+  // Where an answer is most likely comes first: a good fit, a fresh advertisement, the country where the person lives or needs no visa.
+  const home = new Set([...facts.authorizedIn ?? [], ...countriesIn(applicant.contacts?.country ?? '')])
+  const rank = new Map(suitable.map(match => [match.id, match.fit.score - agePenalty(match.postedAt, now) + (match.countries.some(code => home.has(code)) ? 15 : match.countries.length ? 0 : 6)]))
+  const inOrder = (list: Match[]) => list.sort((a, b) => rank.get(b.id)! - rank.get(a.id)! || (b.postedAt ?? '').localeCompare(a.postedAt ?? '') || a.id - b.id)
+  inOrder(suitable)
   const seen = new Set<string>()
-  const matches = suitable.filter(({ company, title }) => {
+  const matches = suitable.filter(({ id, company, title }) => {
     // The same job in five cities is one application.
     const same = `${key(company)}|${key(title)}`
     const used = perCompany.get(key(company)) ?? 0
     if (seen.has(same) || used >= wishes.perCompany) return false
     seen.add(same)
     perCompany.set(key(company), used + 1)
+    // The second vacancy of a company waits a little, so its forms do not come one after another.
+    rank.set(id, rank.get(id)! - 6 * used)
     return true
   })
   counts.fit = matches.length
-  return { matches, counts }
+  return { matches: inOrder(matches), counts }
 }
 
 // ---- Reading a CV ----
@@ -273,7 +305,7 @@ export function profileIn(text: string, now = new Date()): Profile {
   const years = Math.min(40, Math.max(Math.round(monthsOfWork(text, now) / 6) / 2, ...stated, 0))
   const has = (...names: string[]) => names.filter(name => skills.includes(name)).length
   // What the person calls themselves comes first; the technologies decide when the CV does not say it.
-  const told = ROLES.filter(role => ROLE_OF.find(([name]) => name === role)![1].test(text.split('\n').filter(line => line.length < 90 && /engineer|developer|разработчик|개발/i.test(line)).join('\n')))
+  const told = ROLES.filter(role => ROLE_OF.some(([name, pattern]) => name === role && pattern.test(text.split('\n').filter(line => line.length < 90 && /engineer|developer|разработчик|개발/i.test(line)).join('\n'))))
   const back = has('Node.js', 'NestJS', 'Express', 'Django', 'Flask', 'FastAPI', 'Spring', 'PHP', 'Ruby', 'Go', 'Java', 'C#', 'PostgreSQL', 'MySQL', 'MongoDB', 'Redis', 'Kafka') >= 2, front = has('React', 'Next.js', 'Vue', 'Angular', 'Svelte') >= 1
   const roles = new Set<Role>(told)
   if (!roles.size || [...roles].every(role => ['backend', 'frontend', 'fullstack'].includes(role))) { if (back) roles.add('backend'); if (back && front) roles.add('fullstack'); if (front) roles.add('frontend') }
@@ -322,6 +354,6 @@ export function withoutContacts(text: string, contacts: Contacts): string {
 
 export const EMPTY_CONTACTS: Contacts = { firstName: '', lastName: '', email: '', phone: '', city: '', country: '', linkedin: '', github: '', website: '' }
 export const EMPTY_FACTS: Facts = { authorizedIn: null, visa: '', salary: '', startDate: '', relocate: '', company: '', title: '', since: '', school: '', degree: '', discipline: '', privacy: false }
-export const DEFAULT_WISHES: Wishes = { regions: ['korea', 'asia', 'europe', 'anywhere'], roles: [], minFit: 70, perDay: 50, perCompany: 3, hideFaang: true, hidden: [] }
+export const DEFAULT_WISHES: Wishes = { regions: ['korea', 'asia', 'europe', 'anywhere'], roles: [], minFit: 70, perDay: 50, perCompany: 3, hideFaang: true, hidden: [], exceptCountries: [] }
 /** What has to be known before the first form is opened. */
 export const missingFacts = ({ contacts, facts }: Pick<Applicant, 'contacts' | 'facts'>) => [...(['firstName', 'lastName', 'email', 'phone', 'city', 'country'] as const).filter(field => !contacts[field].trim()), ...(facts.authorizedIn === null ? ['authorizedIn' as const] : [])]

@@ -4,7 +4,7 @@ import { strToU8, zipSync } from 'fflate'
 import { knownAnswer, learnKey, toLearn, type Person } from '../../src/server/jobs/answers.ts'
 import { kindOf, readCv } from '../../src/server/jobs/cv.ts'
 import {
-  contactsIn, countriesIn, DEFAULT_WISHES, EMPTY_CONTACTS, EMPTY_FACTS, fitOf, isFaang, isNamed, isHidden, limitsIn, matchAll, missingFacts, monthsOfWork, plainText, profileIn, roleOf, skillsIn, withoutContacts, yearsIn,
+  contactsIn, countriesIn, regionsOf, DEFAULT_WISHES, EMPTY_CONTACTS, EMPTY_FACTS, fitOf, isFaang, isNamed, isHidden, limitsIn, matchAll, missingFacts, monthsOfWork, plainText, profileIn, roleOf, skillsIn, withoutContacts, yearsIn,
   type FormField, type Vacancy,
 } from '../../src/shared/jobs.ts'
 import { CV, PDF } from '../jobs.ts'
@@ -23,7 +23,8 @@ test('technologies: whole names, not parts of other words', () => {
 })
 
 test('titles: only work of developers', () => {
-  for (const [title, role] of [['Senior Backend Engineer', 'backend'], ['Full-Stack Developer', 'fullstack'], ['백엔드 개발자', 'backend'], ['Machine Learning Engineer', 'ml'], ['Software Engineer II', 'software'], ['Sales Engineer', null], ['Product Designer', null], ['Mechanical Engineer', null], ['Recruiter', null]] as const) assert.equal(roleOf(title), role, title)
+  for (const [title, role] of [['Senior Backend Engineer', 'backend'], ['Full-Stack Developer', 'fullstack'], ['백엔드 개발자', 'backend'], ['Machine Learning Engineer', 'ml'], ['Software Engineer II', 'software'], ['Sales Engineer', null], ['Product Designer', null], ['Mechanical Engineer', null], ['Recruiter', null],
+    ['Full Stack Data Scientist', 'ml'], ['Analytics Engineer', 'data'], ['DevOps Engineer, Frontend', 'devops'], ['DevSecOps Engineer II', 'devops'], ['Systems Engineer III', 'devops'], ['Distributed Systems Engineer', 'software'], ['Developer Relations Engineer', null], ['Developer Advocate', null], ['Implementation Consultant, Software', null], ['Senior CPQ Developer', null]] as const) assert.equal(roleOf(title), role, title)
 })
 
 test('years: the number of the text, corrected by the title', () => {
@@ -45,6 +46,43 @@ test('places and what closes the door', () => {
 test('a description loses its HTML, also when it was escaped twice', () => {
   assert.equal(plainText('&lt;p&gt;R&amp;amp;D &lt;b&gt;team&lt;/b&gt;&lt;/p&gt;&lt;li&gt;one&lt;/li&gt;'), 'R&D team\none')
   assert.equal(plainText('<script>alert(1)</script><p>Hi&nbsp;there</p>'), 'Hi there')
+})
+
+test('places without a country: an area is not the whole world', () => {
+  const at = (location: string) => regionsOf({ countries: countriesIn(location), remote: true, location })
+  assert.deepEqual([at('Remote'), at('Remote, Global'), at('Remote, EMEA'), at('Remote, APAC'), at('Remote, AMER'), at('Americas')], [['anywhere'], ['anywhere'], ['europe'], ['asia'], ['us', 'americas'], ['us', 'americas']])
+  assert.deepEqual([at('Michigan-Remote'), at('Seoul, South Korea')], [['us'], ['korea']])
+})
+
+test('words that only look like a technology', () => {
+  for (const [text, not] of [['redistribution of income', 'Redis'], ['a rectangular table', 'Angular'], ['you are embedded in a product team', 'Embedded']] as const) assert.ok(!skillsIn(text).includes(not), text)
+  for (const [text, has] of [['Redis, Kafka', 'Redis'], ['Angular 17', 'Angular'], ['embedded Linux', 'Embedded'], ['Golang developer', 'Go'], ['golang', 'Go']] as const) assert.ok(skillsIn(text).includes(has), text)
+})
+
+test('fit: what everything else does not make up for', () => {
+  const score = (part: Partial<Vacancy>, own = profile) => fitOf(own, facts, vacancy(part)).score
+  // The technology of the title and one common programming language.
+  assert.ok(score({ title: 'Ruby on Rails Engineer', skills: ['Ruby', 'PostgreSQL', 'Docker', 'Node.js'] }) < 70)
+  assert.ok(score({ skills: ['Ruby', 'PostgreSQL', 'Docker', 'Redis'] }) < 70)
+  assert.ok(score({ title: 'Engineer (PHP, Node.js)', skills: ['PHP', 'Node.js', 'PostgreSQL', 'Docker'] }) >= 70)
+  // A programme for graduates is closed for somebody with three years of work and open for a student.
+  assert.ok(score({ years: yearsIn('Software Engineer, New Grad', '') }) < 70)
+  assert.ok(score({ years: yearsIn('Graduate Software Engineer', '') }, { ...profile, years: 0 }) >= 70)
+  // A text that keeps silent about the years is not a full match.
+  assert.ok(score({ years: null }) < score({ years: 2 }))
+  // "Git" and "algorithms" stand in every text: they neither help much nor count as missing.
+  assert.deepEqual(fitOf(profile, facts, vacancy({ skills: ['Node.js', 'Data structures', 'Distributed systems'] })).lack, [])
+  assert.ok(score({ skills: ['Data structures', 'Distributed systems'], years: null }) < 70)
+})
+
+test('the order: fresh vacancies and countries without a visa first, companies take turns', () => {
+  const at = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString()
+  const order = (list: Vacancy[], wishes = {}) => matchAll({ profile, facts, contacts, wishes: { ...DEFAULT_WISHES, ...wishes } }, list, [], NOW.getTime()).matches.map(match => match.company)
+  const abroad = { countries: ['DE'], location: 'Berlin' }
+  assert.deepEqual(order([vacancy({ company: 'Old', ...abroad, postedAt: at(900) }), vacancy({ company: 'Fresh', ...abroad, postedAt: at(2) }), vacancy({ company: 'Home', postedAt: at(20) })]), ['Home', 'Fresh', 'Old'])
+  assert.deepEqual(order([vacancy({ company: 'A', postedAt: at(1) }), vacancy({ company: 'A', postedAt: at(1) }), vacancy({ company: 'B', postedAt: at(20) })]), ['A', 'B', 'A'])
+  // A country can be left out although its region stays; a vacancy that also exists elsewhere remains.
+  assert.deepEqual(order([vacancy({ company: 'Berlin', ...abroad }), vacancy({ company: 'Both', countries: ['DE', 'PL'] }), vacancy({ company: 'Seoul' })], { exceptCountries: ['DE'] }).sort(), ['Both', 'Seoul'])
 })
 
 test('fit: a suitable vacancy passes 70, another level or craft does not', () => {

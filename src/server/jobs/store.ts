@@ -1,5 +1,5 @@
 import type { Applicant, Application, ApplicationStatus, JobsState, Vacancy } from '../../shared/jobs.ts'
-import { EMPTY_FACTS, matchAll } from '../../shared/jobs.ts'
+import { DEFAULT_WISHES, EMPTY_FACTS, matchAll, RULES } from '../../shared/jobs.ts'
 import type { Db } from '../db.ts'
 import { BOARDS } from './boards.ts'
 import { describeFound, readBoard, readTexts, type Fetch } from './sources.ts'
@@ -23,7 +23,7 @@ export class JobStore {
 
   // ---- Vacancies ----
   private async state() {
-    const [row] = await this.db.query<{ value: { startedAt: string; updatedAt: string | null } }>("SELECT value FROM settings WHERE key = 'vacancies'")
+    const [row] = await this.db.query<{ value: { startedAt: string; updatedAt: string | null; rules?: number } }>("SELECT value FROM settings WHERE key = 'vacancies'")
     return row?.value ?? null
   }
   /** Reads all boards again when the last time was long ago. Only one server does it at a time. */
@@ -34,8 +34,8 @@ export class JobStore {
       INSERT INTO settings (key, value) VALUES ('vacancies', jsonb_build_object('startedAt', $1::text, 'updatedAt', NULL))
       ON CONFLICT (key) DO UPDATE SET value = settings.value || jsonb_build_object('startedAt', $1::text)
       WHERE (settings.value->>'startedAt')::timestamptz < now() - interval '6 minutes'
-        AND coalesce((settings.value->>'updatedAt')::timestamptz, 'epoch') < now() - $2 * interval '1 hour'
-      RETURNING key`, [startedAt, STALE_HOURS])
+        AND (coalesce((settings.value->>'updatedAt')::timestamptz, 'epoch') < now() - $2 * interval '1 hour' OR coalesce((settings.value->>'rules')::int, 1) <> $3)
+      RETURNING key`, [startedAt, STALE_HOURS, RULES])
     if (!claimed.length) return false
     const queue = [...this.boards]
     const work = async () => {
@@ -45,26 +45,30 @@ export class JobStore {
       }
     }
     await Promise.all(Array.from({ length: 8 }, work))
-    await this.db.query("UPDATE settings SET value = value || jsonb_build_object('updatedAt', $1::text) WHERE key = 'vacancies'", [new Date().toISOString()])
+    await this.db.query("UPDATE settings SET value = value || jsonb_build_object('updatedAt', $1::text, 'rules', $2::int) WHERE key = 'vacancies'", [new Date().toISOString(), RULES])
     return true
   }
   private async readOne({ source, board, company }: (typeof BOARDS)[number], signal: AbortSignal) {
     const found = await readBoard(source, board, this.get!, signal)
-    const known = new Set((await this.db.query<{ external_id: string }>('SELECT external_id FROM vacancies WHERE source = $1 AND board = $2 AND NOT closed', [source, board])).map(row => row.external_id))
+    // What was read by older rules is read again.
+    const known = new Set((await this.db.query<{ external_id: string }>('SELECT external_id FROM vacancies WHERE source = $1 AND board = $2 AND NOT closed AND rules = $3', [source, board, RULES])).map(row => row.external_id))
     const fresh = found.filter(entry => !known.has(entry.externalId))
     const asked = fresh.filter(entry => entry.text === null).map(entry => entry.externalId)
     const texts = asked.length ? await readTexts(board, asked, this.get!, signal) : new Map<string, string>()
     const rows = fresh.flatMap(entry => {
-      const text = entry.text ?? texts.get(entry.externalId) ?? ''
+      const text = entry.text ?? texts.get(entry.externalId)
+      // Without its text a vacancy would look as if it asked for nothing. It is asked for again next time.
+      if (text === undefined) return []
       const about = describeFound(entry, text)
       return about && entry.formUrl ? [{ external_id: entry.externalId, title: entry.title.trim(), location: entry.location, url: entry.url || entry.formUrl, form_url: entry.formUrl, posted_at: entry.postedAt, body: text.slice(0, BODY_LIMIT), ...about }] : []
     })
     if (rows.length) {
       await this.db.query(`
-        INSERT INTO vacancies (source, board, company, external_id, title, location, url, form_url, posted_at, body, role, years, skills, countries, limits, remote)
-        SELECT $1, $2, $3, x.external_id, x.title, x.location, x.url, x.form_url, x.posted_at, x.body, x.role, x.years, x.skills, x.countries, x.limits, x.remote
+        INSERT INTO vacancies (source, board, company, rules, external_id, title, location, url, form_url, posted_at, body, role, years, skills, countries, limits, remote)
+        SELECT $1, $2, $3, $5, x.external_id, x.title, x.location, x.url, x.form_url, x.posted_at, x.body, x.role, x.years, x.skills, x.countries, x.limits, x.remote
         FROM jsonb_to_recordset($4::jsonb) AS x(external_id text, title text, location text, url text, form_url text, posted_at timestamptz, body text, role text, years integer, skills text[], countries text[], limits text[], remote boolean)
-        ON CONFLICT (source, board, external_id) DO UPDATE SET closed = false, body = excluded.body, title = excluded.title, location = excluded.location`, [source, board, company, JSON.stringify(rows)])
+        ON CONFLICT (source, board, external_id) DO UPDATE SET closed = false, rules = excluded.rules, company = excluded.company, title = excluded.title, location = excluded.location, url = excluded.url, form_url = excluded.form_url, posted_at = excluded.posted_at, body = excluded.body,
+          role = excluded.role, years = excluded.years, skills = excluded.skills, countries = excluded.countries, limits = excluded.limits, remote = excluded.remote`, [source, board, company, JSON.stringify(rows), RULES])
     }
     // Kept as a mark, so the same vacancy is recognised when it comes back.
     await this.db.query("UPDATE vacancies SET closed = true, body = '' WHERE source = $1 AND board = $2 AND NOT closed AND NOT (external_id = ANY($3))", [source, board, found.map(entry => entry.externalId)])
@@ -83,7 +87,7 @@ export class JobStore {
   // ---- The person ----
   async applicant(userId: number): Promise<(Applicant & { learned: Record<string, string>; cvText: string }) | null> {
     const [row] = await this.db.query<ApplicantRow>('SELECT contacts, profile, facts, wishes, learned, cv_name, cv_text, updated_at FROM applicants WHERE user_id = $1', [userId])
-    return row ? { contacts: row.contacts, profile: row.profile, facts: { ...EMPTY_FACTS, ...row.facts }, wishes: row.wishes, learned: row.learned, cvName: row.cv_name, cvText: row.cv_text, updatedAt: row.updated_at } : null
+    return row ? { contacts: row.contacts, profile: row.profile, facts: { ...EMPTY_FACTS, ...row.facts }, wishes: { ...DEFAULT_WISHES, ...row.wishes }, learned: row.learned, cvName: row.cv_name, cvText: row.cv_text, updatedAt: row.updated_at } : null
   }
   async cvFile(userId: number) {
     const [row] = await this.db.query<{ cv_name: string; cv_file: string }>('SELECT cv_name, cv_file FROM applicants WHERE user_id = $1', [userId])
@@ -123,6 +127,10 @@ export class JobStore {
     const id = row?.id ?? (await this.db.query<{ id: number }>('SELECT id FROM applications WHERE user_id = $1 AND vacancy_id = $2', [userId, entry.vacancyId]))[0]!.id
     return { application: (await this.applications(userId, id))[0]!, changed: Boolean(row) }
   }
+  /** Only a mark set by hand can be taken back. What was really sent to a company stays in the list. */
+  async unmark(userId: number, id: number) {
+    return (await this.db.query("DELETE FROM applications WHERE user_id = $1 AND id = $2 AND answers = '[]'::jsonb RETURNING id", [userId, id])).length > 0
+  }
   async change(userId: number, id: number, status: ApplicationStatus | null, note: string | null) {
     await this.db.query('UPDATE applications SET status_at = CASE WHEN status = coalesce($3::text, status) THEN status_at ELSE now() END, status = coalesce($3::text, status), note = coalesce($4::text, note) WHERE user_id = $1 AND id = $2', [userId, id, status, note])
     return (await this.applications(userId, id))[0] ?? null
@@ -137,5 +145,5 @@ export class JobStore {
     const { learned: _learned, cvText: _text, ...applicant } = person
     return { applicant, ...matchAll(applicant, await this.vacancies(base.updatedAt), applications), ...base }
   }
-  isStale = async () => { const state = await this.state(); return Date.now() - Date.parse(state?.updatedAt ?? '1970-01-01') > STALE_HOURS * 3_600_000 }
+  isStale = async () => { const state = await this.state(); return (state?.rules ?? 1) !== RULES || Date.now() - Date.parse(state?.updatedAt ?? '1970-01-01') > STALE_HOURS * 3_600_000 }
 }

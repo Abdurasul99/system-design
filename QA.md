@@ -10,8 +10,8 @@ Everything here is automatic. The AI is simulated and PostgreSQL runs in memory,
 
 ## `npm run test:e2e` (installed Chrome)
 
-- **Functional**: signing in, the plan of the day on two devices, companies, question filters, the four steps of a question, the assistant and its canvas, mock interview, lessons, accounts, the whole path of Jobs from the upload to the status of an application.
-- **Extension**: three forms that behave like those of Greenhouse, Lever and Ashby are filled in, sent by a click of the person and written down; one is skipped; a form opened without the site is left alone. All addresses lead to the computer of the test, so no company ever receives anything.
+- **Functional**: signing in, the plan of the day on two devices, companies, question filters, the four steps of a question, the assistant and its canvas, mock interview, lessons, accounts, the whole path of Jobs from the upload to the status of an application, and taking back a wrong click.
+- **Extension**: three forms that behave like those of Greenhouse, Lever and Ashby are filled in, sent by a click of the person and written down; one is skipped; one vacancy chosen in the list opens only its own form; a form opened without the site is left alone. All addresses lead to the computer of the test, so no company ever receives anything.
 - **Screens**: every screen in three languages at 1920, 1440, 1024, 768, 390 and 320 px and on a phone turned sideways (844×390): nothing sticks out, is cut off, stays untranslated or is empty; accessibility rules (axe) at 1440 and 390 px.
 - **Animations**: every step of every lesson, case, algorithm and interview stage; every moment of lessons and cases in three languages, looking for texts that do not fit.
 - **Sign-in page and assistant**: from 2560 px down to 280 px and on phones held sideways.

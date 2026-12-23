@@ -52,7 +52,19 @@ async function start() {
     ],
     'practice and account': [['interview', `practice/${open.id}`], ['score', `practice/${done.id}`], ['list', 'practice'], ['missing interview', 'practice/999'], ['account', 'account']],
     jobs: [
-      ['vacancies', 'jobs'], ['filter', 'jobs', page => page.locator('.job-filter summary').click()], ['how to install', 'jobs', page => page.locator('.install .primary').click()], ['applications', 'jobs/applications'],
+      ['vacancies', 'jobs'],
+      ['the visa question', 'jobs', async page => {
+        await page.route('**/api/jobs', async route => { const response = await route.fetch(), state = await response.json(); state.applicant.facts.authorizedIn = null; await route.fulfill({ response, json: state }) }, { times: 1 })
+        await page.reload()
+        await page.locator('.ready-ask select').selectOption('KR')
+      }],
+      // Only the answer is pretended, so the vacancy stays for the other sizes.
+      ['undo', 'jobs', async page => {
+        await page.route('**/skip', route => route.fulfill({ json: { id: 1, status: 'skipped', company: 'A company with a very long name', title: 'Senior Backend Engineer, Payments and Platform Infrastructure (Remote)' } }), { times: 1 })
+        await page.locator('.job-buttons .link').last().click()
+        await page.locator('.undo').waitFor()
+      }],
+      ['filter', 'jobs', page => page.locator('.job-filter summary').click()], ['how to install', 'jobs', page => page.locator('.install .primary').click()], ['applications', 'jobs/applications'],
       ['what was sent', 'jobs/applications', async page => { for (const summary of await page.locator('.sent-details summary').all()) await summary.click() }], ['add by hand', 'jobs/applications', page => page.locator('.add-by-hand').click()], ['details', 'jobs/profile'],
     ],
     learning: [

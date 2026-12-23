@@ -16,7 +16,7 @@ const about = z.object({
     authorizedIn: z.array(z.string().regex(/^[A-Z]{2}$/)).max(60).nullable(), visa: short, salary: short, startDate: short, relocate: z.enum(['', 'yes', 'no']),
     company: short, title: short, since: z.string().regex(/^(\d{4}-\d{2})?$/), school: short, degree: short, discipline: short, privacy: z.boolean(),
   }),
-  wishes: z.object({ regions: z.array(z.enum(REGIONS)).max(REGIONS.length), roles: z.array(z.enum(ROLES)).max(ROLES.length), minFit: z.number().int().min(40).max(100), perDay: z.number().int().min(1).max(200), perCompany: z.number().int().min(1).max(20), hideFaang: z.boolean(), hidden: z.array(short).max(300) }),
+  wishes: z.object({ regions: z.array(z.enum(REGIONS)).max(REGIONS.length), roles: z.array(z.enum(ROLES)).max(ROLES.length), minFit: z.number().int().min(40).max(100), perDay: z.number().int().min(1).max(200), perCompany: z.number().int().min(1).max(20), hideFaang: z.boolean(), hidden: z.array(short).max(300), exceptCountries: z.array(z.string().regex(/^[A-Z]{2}$/)).max(60).default([]) }),
 })
 const pairs = z.array(z.object({ question: z.string().max(2000), answer: z.string().max(20_000) })).max(150)
 
@@ -76,12 +76,12 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
 
   // ---- For the browser extension ----
   app.get('/api/jobs/next', async c => {
-    const query = z.object({ count: z.coerce.number().int().min(1).max(10).default(3), skip: z.string().regex(/^[\d,]*$/).max(4000).default(''), since: z.iso.datetime().optional() }).parse(c.req.query())
+    const query = z.object({ count: z.coerce.number().int().min(1).max(10).default(3), skip: z.string().regex(/^[\d,]*$/).max(4000).default(''), since: z.iso.datetime().optional(), only: z.coerce.number().int().positive().optional() }).parse(c.req.query())
     const { applicant, matches, applications } = await jobs.overview(c.var.account.id)
     if (!applicant) return c.json({ error: 'no_cv' }, 409)
     if (missingFacts(applicant).length) return c.json({ error: 'no_facts' }, 409)
     const open = new Set(query.skip.split(',').filter(Boolean).map(Number))
-    const next = matches.filter(match => !open.has(match.id)).slice(0, query.count)
+    const next = matches.filter(match => (query.only ? match.id === query.only : !open.has(match.id))).slice(0, query.count)
     const forms = await Promise.all(next.map(match => jobs.vacancy(match.id)))
     return c.json({
       vacancies: forms.flatMap(form => (form ? [{ id: form.id, company: form.company, title: form.title, formUrl: form.formUrl }] : [])),
@@ -125,6 +125,10 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
     const body = z.object({ company: short.min(1), title: short.min(1), url: webAddress.default('') }).parse(await c.req.json())
     const { application } = await jobs.record(c.var.account.id, { vacancyId: null, location: '', status: 'applied', fit: null, cvName: '', answers: [], ...body })
     return c.json(application, 201)
+  })
+  app.post('/api/jobs/applications/:id/delete', async c => {
+    const id = toId(c.req.param('id'))
+    return id !== null && await jobs.unmark(c.var.account.id, id) ? c.json({ ok: true }) : c.json({ error: 'not_found' }, 404)
   })
   app.put('/api/jobs/applications/:id', async c => {
     const body = z.object({ status: z.enum(APPLICATION_STATUSES).nullable().default(null), note: z.string().trim().max(2000).nullable().default(null) }).parse(await c.req.json())

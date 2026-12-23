@@ -33,6 +33,22 @@ test('collecting: only work of developers, texts only for new vacancies, closed 
   assert.deepEqual(await titles(), ['Backend Developer', 'Backend Developer', 'Backend Engineer', 'Backend Engineer, Payments', 'Software Engineer, Backend'])
 })
 
+test('collecting: after a change of the rules every open vacancy is read again', async t => {
+  const { db } = await setup(t)
+  const store = new JobStore(db, fakeBoards(), THREE_BOARDS)
+  await store.refresh()
+  const read = () => db.query('SELECT external_id, role, years, skills, countries, closed FROM vacancies ORDER BY source, external_id')
+  const right = await read(), ids = await db.query('SELECT id FROM vacancies ORDER BY id')
+  await db.query("UPDATE vacancies SET rules = 0, role = 'qa', years = 9, skills = '{}', countries = '{}'")
+  await db.query("UPDATE settings SET value = value || jsonb_build_object('startedAt', now() - interval '7 minutes', 'rules', 0) WHERE key = 'vacancies'")
+  assert.equal(await store.isStale(), true)
+  assert.equal(await store.refresh(), true)
+  assert.deepEqual(await read(), right)
+  // The numbers stay: applications point to them.
+  assert.deepEqual(await db.query('SELECT id FROM vacancies ORDER BY id'), ids)
+  assert.equal(await store.isStale(), false)
+})
+
 test('collecting: a company that does not answer keeps its vacancies, two servers do not collect together', async t => {
   const { db } = await setup(t)
   const get = fakeBoards(), store = new JobStore(db, get, THREE_BOARDS)
@@ -167,6 +183,40 @@ test('tracking: status, note, an application from elsewhere, a skipped vacancy t
   assert.ok(!(await json<JobsState>('GET', '/api/jobs')).matches.some(match => match.id === id))
   assert.equal((await json<Application>('POST', `/api/jobs/vacancies/${id}/sent`, { answers: [] })).status, 'applied')
   assert.equal((await json<Application>('POST', `/api/jobs/vacancies/${id}/skip`, {})).status, 'applied')
+})
+
+test('a mark set by hand can be taken back, a real application cannot', async t => {
+  const { call, json, state } = await ready(t)
+  const first = state.matches[0]!, second = state.matches[1]!
+  const shown = async () => (await json<JobsState>('GET', '/api/jobs')).matches.map(match => match.id)
+  for (const what of ['skip', 'sent']) {
+    const mark = await json<Application>('POST', `/api/jobs/vacancies/${first.id}/${what}`, what === 'sent' ? { answers: [] } : {})
+    assert.ok(!(await shown()).includes(first.id))
+    assert.equal((await call('POST', `/api/jobs/applications/${mark.id}/delete`, {})).status, 200)
+    assert.ok((await shown()).includes(first.id))
+    assert.equal((await call('POST', `/api/jobs/applications/${mark.id}/delete`, {})).status, 404)
+  }
+  const real = await json<Application>('POST', `/api/jobs/vacancies/${second.id}/sent`, { answers: [{ question: 'Name', answer: 'Aziz' }] })
+  assert.equal((await call('POST', `/api/jobs/applications/${real.id}/delete`, {})).status, 404)
+  assert.ok(!(await shown()).includes(second.id))
+})
+
+test('one chosen vacancy: only that one, and only while it is on the list', async t => {
+  const { json, state } = await ready(t)
+  const { id } = state.matches[2]!
+  const next = () => json<{ vacancies: { id: number }[] }>('GET', `/api/jobs/next?count=1&only=${id}&skip=${id}`)
+  assert.deepEqual((await next()).vacancies.map(entry => entry.id), [id])
+  await json('POST', `/api/jobs/vacancies/${id}/skip`, {})
+  assert.deepEqual((await next()).vacancies, [])
+})
+
+test('wishes saved before a new one existed still work', async t => {
+  const { json, db } = await ready(t)
+  await db.query("UPDATE applicants SET wishes = wishes - 'exceptCountries'")
+  const state = await json<JobsState>('GET', '/api/jobs')
+  assert.deepEqual([state.applicant!.wishes.exceptCountries, state.matches.length], [[], 3])
+  const without = await json<JobsState>('PUT', '/api/jobs/applicant', { wishes: { ...state.applicant!.wishes, exceptCountries: ['GB'] } })
+  assert.ok(without.matches.length < 3 || !without.matches.some(match => match.countries.includes('GB')))
 })
 
 test('a hidden company never gets the CV, not even by its direct address', async t => {

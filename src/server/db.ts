@@ -192,6 +192,8 @@ const MIGRATIONS = [
     UNIQUE (user_id, vacancy_id)
   );
   `,
+  // Which version of the rules has read the vacancy.
+  'ALTER TABLE vacancies ADD COLUMN rules integer NOT NULL DEFAULT 1',
 ]
 
 // Both drivers hand timestamps over as "2026-12-22 06:15:29.265+00"; the app uses ISO strings everywhere.
