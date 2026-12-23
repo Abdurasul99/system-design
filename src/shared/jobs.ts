@@ -22,7 +22,7 @@ export interface Facts {
   /** Tick "I have read the privacy notice" for me */
   privacy: boolean
 }
-export interface Wishes { regions: Region[]; roles: Role[]; minFit: number; perDay: number; perCompany: number; hideFaang: boolean; hidden: string[]; /** Countries the person does not want, although their region is chosen */ exceptCountries: string[] }
+export interface Wishes { regions: Region[]; roles: Role[]; minFit: number; perDay: number; perCompany: number; hideFaang: boolean; hidden: string[]; /** Countries the person does not want, although their region is chosen */ exceptCountries: string[]; /** The extension presses "Submit" itself when nothing in the form is left for the person */ autoSend: boolean }
 export interface Applicant { contacts: Contacts; profile: Profile; facts: Facts; wishes: Wishes; cvName: string; updatedAt: string }
 
 export interface Vacancy {
@@ -32,11 +32,15 @@ export interface Vacancy {
   limits: string[]
   postedAt: string | null
 }
-export interface Fit { score: number; have: string[]; lack: string[]; /** Why it is not suitable at all */ blocked: string | null }
+/** Why a vacancy cannot get a high score, whatever else fits */
+export type FitLimit = 'graduates' | 'title' | 'level' | 'language'
+export interface Fit { score: number; /** What the score consists of */ parts: { role: number; years: number; skills: number }; limit: FitLimit | null; have: string[]; lack: string[]; /** Why it is not suitable at all */ blocked: string | null }
 export interface Match extends Vacancy { fit: Fit }
 export interface Application {
   id: number; vacancyId: number | null; company: string; title: string; location: string; url: string; status: ApplicationStatus
   fit: number | null; cvName: string; answers: { question: string; answer: string }[]; note: string; appliedAt: string; statusAt: string
+  /** Sent by the extension without a look of the person */
+  auto: boolean
 }
 export interface JobsState {
   applicant: Applicant | null
@@ -176,25 +180,34 @@ const NEAR: Partial<Record<Role, Partial<Record<VacancyRole, number>>>> = {
 const SOFT = new Set(['Git', 'Agile', 'Testing', 'Data structures', 'Distributed systems'])
 /** Below this a vacancy is another profession. */
 const SAME_CRAFT = 10
-/** 0-100: role 30, experience 30, technologies 40. That is what a recruiter checks first; nobody outside the company knows the exact rule. */
+/** That is what a recruiter checks first; nobody outside the company knows the exact rule. The page explains it with the same numbers. */
+export const POINTS = { role: 30, years: 30, skills: 40 } as const
+/** Points for experience: this many years are missing at most. */
+export const YEARS_POINTS = [[0, POINTS.years], [0.5, 27], [1, 21], [2, 12], [3, 5]] as const
+/** The text does not say how many years are needed. */
+export const YEARS_UNKNOWN = 24
+/** Nobody knows everything on a long list, so this part of it counts as all. */
+export const SKILLS_ENOUGH = 0.66
+export const LIMITS: Record<FitLimit, number> = { graduates: 50, title: 60, level: 65, language: 65 }
 export function fitOf(profile: Profile, facts: Pick<Facts, 'authorizedIn'>, vacancy: Pick<Vacancy, 'title' | 'role' | 'years' | 'skills' | 'countries' | 'limits'>): Fit {
   const has = (skill: string) => profile.skills.includes(skill)
   const have = vacancy.skills.filter(has), lack = vacancy.skills.filter(skill => !has(skill) && !SOFT.has(skill)), asked = have.length + lack.length
-  const role = Math.max(0, ...profile.roles.map(own => (own === vacancy.role ? 30 : NEAR[own]?.[vacancy.role] ?? 0)))
+  const role = Math.max(0, ...profile.roles.map(own => (own === vacancy.role ? POINTS.role : NEAR[own]?.[vacancy.role] ?? 0)))
   const language = vacancy.limits.find(limit => limit.startsWith('language:') && !profile.languages.includes(limit.slice(9)))
   const free = vacancy.countries.some(code => facts.authorizedIn?.includes(code))
   const blocked = role < SAME_CRAFT ? 'role' : vacancy.limits.includes('us_person') && !facts.authorizedIn?.includes('US') ? 'us_person' : vacancy.limits.includes('no_visa') && !free ? 'no_visa' : language ?? null
   // Without a number in the text the level is probably in the middle.
   const missing = (vacancy.years ?? 2) - profile.years
-  const years = vacancy.years === -1 ? (profile.years >= 1 ? 6 : 30) : (vacancy.years === null || (vacancy.years === 0 && profile.years >= 3)) && missing <= 0 ? 24 : missing <= 0 ? 30 : missing <= 0.5 ? 27 : missing <= 1 ? 21 : missing <= 2 ? 12 : missing <= 3 ? 5 : 0
-  // A text with one or two technologies says little about the rest. Nobody knows everything on a long list, so two thirds count as all.
-  const known = asked < 3 ? (have.length ? 12 + have.length * 8 : asked ? 2 : 9) : Math.min(40, 40 * have.length / asked / 0.66)
-  const score = Math.round(role + years + known)
+  const enough = YEARS_POINTS.find(([least]) => missing <= least)?.[1] ?? 0
+  const years = vacancy.years === -1 ? (profile.years >= 1 ? 6 : POINTS.years) : vacancy.years === null || (vacancy.years === 0 && profile.years >= 3) ? Math.min(YEARS_UNKNOWN, enough) : enough
+  // A text with one or two technologies says little about the rest.
+  const known = asked < 3 ? (have.length ? 12 + have.length * 8 : asked ? 2 : 9) : Math.min(POINTS.skills, Math.round(POINTS.skills * have.length / asked / SKILLS_ENOUGH))
+  const score = role + years + known
   // Some things are not made up for by all the others: a much higher level, a programme for graduates, the technology in the title, not one common programming language.
   const named = score > 60 ? skillsIn(vacancy.title).filter(skill => !SOFT.has(skill)) : []
   const code = vacancy.skills.filter(skill => CODE.has(skill))
-  const most = vacancy.years === -1 && profile.years >= 2 ? 50 : named.length && !named.some(has) ? 60 : missing > 2 || (code.length && !code.some(has)) ? 65 : 100
-  return { score: Math.min(score, most), have, lack, blocked }
+  const limit: FitLimit | null = vacancy.years === -1 && profile.years >= 2 ? 'graduates' : named.length && !named.some(has) ? 'title' : missing > 2 ? 'level' : code.length && !code.some(has) ? 'language' : null
+  return { score: limit ? Math.min(score, LIMITS[limit]) : score, parts: { role, years, skills: known }, limit, have, lack, blocked }
 }
 
 const key = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
@@ -354,6 +367,9 @@ export function withoutContacts(text: string, contacts: Contacts): string {
 
 export const EMPTY_CONTACTS: Contacts = { firstName: '', lastName: '', email: '', phone: '', city: '', country: '', linkedin: '', github: '', website: '' }
 export const EMPTY_FACTS: Facts = { authorizedIn: null, visa: '', salary: '', startDate: '', relocate: '', company: '', title: '', since: '', school: '', degree: '', discipline: '', privacy: false }
-export const DEFAULT_WISHES: Wishes = { regions: ['korea', 'asia', 'europe', 'anywhere'], roles: [], minFit: 70, perDay: 50, perCompany: 3, hideFaang: true, hidden: [], exceptCountries: [] }
+export const DEFAULT_WISHES: Wishes = { regions: ['korea', 'asia', 'europe', 'anywhere'], roles: [], minFit: 70, perDay: 50, perCompany: 3, hideFaang: true, hidden: [], exceptCountries: [], autoSend: false }
 /** What has to be known before the first form is opened. */
+/** The version of the browser extension that this page needs; the same number stands in extension/manifest.json. */
+export const EXTENSION = '1.2.0'
+export const isOlder = (version: string, than: string) => version.localeCompare(than, 'en', { numeric: true }) < 0
 export const missingFacts = ({ contacts, facts }: Pick<Applicant, 'contacts' | 'facts'>) => [...(['firstName', 'lastName', 'email', 'phone', 'city', 'country'] as const).filter(field => !contacts[field].trim()), ...(facts.authorizedIn === null ? ['authorizedIn' as const] : [])]

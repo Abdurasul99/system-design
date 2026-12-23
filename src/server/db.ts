@@ -194,6 +194,8 @@ const MIGRATIONS = [
   `,
   // Which version of the rules has read the vacancy.
   'ALTER TABLE vacancies ADD COLUMN rules integer NOT NULL DEFAULT 1',
+  // Sent by the extension without a look of the person.
+  'ALTER TABLE applications ADD COLUMN auto boolean NOT NULL DEFAULT false',
 ]
 
 // Both drivers hand timestamps over as "2026-12-22 06:15:29.265+00"; the app uses ISO strings everywhere.

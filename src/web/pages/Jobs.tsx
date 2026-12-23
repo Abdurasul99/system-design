@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { APPLICATION_STATUSES, COUNTRY_NAMES, isNamed, missingFacts, REGIONS, ROLES, SKILLS, type Applicant, type Application, type ApplicationStatus, type JobsState, type Match, type Region, type Role } from '../../shared/jobs.ts'
+import { APPLICATION_STATUSES, COUNTRY_NAMES, EXTENSION, isNamed, isOlder, LIMITS, missingFacts, POINTS, REGIONS, ROLES, SKILLS, SKILLS_ENOUGH, YEARS_POINTS, YEARS_UNKNOWN, type Applicant, type Application, type ApplicationStatus, type FitLimit, type JobsState, type Match, type Region, type Role, type Wishes } from '../../shared/jobs.ts'
 import { api, ApiError, errorCode } from '../api.ts'
 import { formatDate, Icon, Logo, Notice, Strip } from '../components/ui.tsx'
 import { useT } from '../i18n.tsx'
@@ -23,6 +23,7 @@ const PAGE = 30
 const isToday = (moment: string) => new Date(moment).toDateString() === new Date().toDateString()
 /** The version of the browser extension, when it is installed. It leaves its mark on the page before the page is drawn. */
 const helperVersion = () => document.documentElement.dataset.helper
+const helperReady = () => { const version = helperVersion(); return version !== undefined && !isOlder(version, EXTENSION) }
 
 /** Shows each part of a page only when the vacancies and the CV have arrived. */
 export function Jobs({ tab = '' }: { tab?: string | undefined }) {
@@ -73,7 +74,7 @@ export function Jobs({ tab = '' }: { tab?: string | undefined }) {
           <h1>{matches.length ? t(`${count(matches.length, 'вакансия подходит', 'вакансии подходят', 'вакансий подходят')} твоему резюме|${matches.length} ${matches.length === 1 ? 'vacancy fits' : 'vacancies fit'} your CV|내 이력서에 맞는 공고 ${matches.length}개`) : state.refreshing ? t('Собираю вакансии|Collecting vacancies|공고를 모으는 중') : t('Подходящих вакансий пока нет|No suitable vacancies yet|아직 맞는 공고가 없습니다')}</h1>
           <Goal sent={sent} goal={applicant.wishes.perDay} />
         </div>
-        <Apply applicant={applicant} matches={matches.length} sent={sent} run={run} />
+        <Apply applicant={applicant} matches={matches.length} sent={sent} run={run} reload={load} />
       </div>
       <Notice code={error} />
       <Strip className="tabs job-tabs" label={t('Разделы|Sections|섹션')}>{TABS.map(([id, label]) => <a key={id} href={`#/jobs${id && `/${id}`}`} aria-current={id === active ? 'page' : undefined}>{t(label)}{id === 'applications' && <span className="muted"> {applications.filter(entry => entry.status !== 'skipped').length}</span>}</a>)}</Strip>
@@ -96,7 +97,7 @@ const toBase64 = (file: File) => new Promise<string>((resolve, reject) => {
   reader.readAsDataURL(file)
 })
 /** Only the changed parts are sent; the server keeps the others. */
-const save = (parts: Partial<Pick<Applicant, 'contacts' | 'profile' | 'facts' | 'wishes'>>) => api<JobsState>('PUT', '/jobs/applicant', parts)
+const save = (parts: Partial<Pick<Applicant, 'contacts' | 'profile' | 'facts'>> & { wishes?: Partial<Wishes> }) => api<JobsState>('PUT', '/jobs/applicant', parts)
 
 // ---- Before there is a CV ----
 
@@ -126,7 +127,7 @@ function Start({ onFile, error, applications }: { onFile: (file: File) => Promis
       <ol className="job-way">
         <li><strong>{t('Подбор|Matching|매칭')}</strong><p>{t('Резюме сравнивается с открытыми вакансиями сотен компаний. Видно только то, что подходит на 70% и больше.|Your CV is compared with open vacancies of hundreds of companies. You see only those with a fit of 70% or more.|수백 개 회사의 공고와 이력서를 비교해 적합도 70% 이상만 보여 줍니다.')}</p></li>
         <li><strong>{t('Заполнение|Filling in|작성')}</strong><p>{t('Расширение для Chrome открывает анкеты компаний одну за другой и заполняет их. ИИ пишет ответы на открытые вопросы.|A Chrome extension opens the companies’ forms one after another and fills them in. The AI answers the open questions.|Chrome 확장 프로그램이 회사 지원서를 차례로 열어 작성하고, 서술형 질문은 AI가 답합니다.')}</p></li>
-        <li><strong>{t('Отправка|Sending|제출')}</strong><p>{t('Ты проверяешь анкету и нажимаешь Submit. Заявка сама попадает в список: компания, дата, что было отправлено.|You check the form and press Submit. The application appears in your list by itself: company, date and what was sent.|확인 후 Submit을 누르면 회사, 날짜, 보낸 내용이 목록에 자동으로 기록됩니다.')}</p></li>
+        <li><strong>{t('Отправка|Sending|제출')}</strong><p>{t('Ты проверяешь анкету и нажимаешь Submit или включаешь отправку без тебя. Заявка сама попадает в список: компания, дата, что было отправлено.|You check the form and press Submit, or turn on sending without you. The application appears in your list by itself: company, date and what was sent.|확인 후 Submit을 누르거나 자동 제출을 켜세요. 회사, 날짜, 보낸 내용이 목록에 자동으로 기록됩니다.')}</p></li>
       </ol>
       <p className="muted">{t('Резюме хранится в твоём аккаунте, удалить его можно в любой момент. ИИ получает его текст без имени, телефона, почты и адреса.|The CV is kept in your account and you can delete it at any time. The AI gets its text without your name, phone, e-mail and address.|이력서는 내 계정에만 저장되며 언제든 삭제할 수 있습니다. AI에는 이름, 전화번호, 이메일, 주소를 뺀 내용만 전달됩니다.')}</p>
       {applications.length > 0 && <Applications list={applications} run={null} />}
@@ -145,7 +146,7 @@ function Goal({ sent, goal }: { sent: number; goal: number }) {
   )
 }
 /** Asks the extension to open forms: of one vacancy, or of all of them one after another. */
-function useStart(vacancy: number | null) {
+function useStart(vacancy: number | null, auto = false) {
   const { lang } = useT()
   const [problem, setProblem] = useState<string | null>(null)
   useEffect(() => {
@@ -153,30 +154,71 @@ function useStart(vacancy: number | null) {
     addEventListener('message', listen)
     return () => removeEventListener('message', listen)
   }, [vacancy])
-  return { problem, start: () => { setProblem(null); postMessage({ type: 'jobs:start', lang, vacancy }, location.origin) } }
+  return { problem, start: () => { setProblem(null); postMessage({ type: 'jobs:start', lang, vacancy, auto }, location.origin) } }
 }
-function Apply({ applicant, matches, sent, run }: { applicant: Applicant; matches: number; sent: number; run: Run }) {
+interface Progress { running: boolean; auto: boolean; sent: number; goal: number; working: number; waiting: number }
+/** How far the extension is with its forms. It reports every change by itself. */
+function useProgress(onSent: () => void) {
+  const [progress, setProgress] = useState<Progress | null>(null)
+  const sent = useRef<number | null>(null)
+  useEffect(() => {
+    const listen = (event: MessageEvent) => {
+      if (event.source !== window || event.data?.type !== 'jobs:progress') return
+      const next = event.data.progress as Progress
+      setProgress(next)
+      if (sent.current !== null && next.sent !== sent.current) onSent()
+      sent.current = next.sent
+    }
+    addEventListener('message', listen)
+    const ask = () => postMessage({ type: 'jobs:status' }, location.origin)
+    ask()
+    // The question also lets the extension notice a form that is stuck.
+    const timer = setInterval(ask, 20_000)
+    return () => { clearInterval(timer); removeEventListener('message', listen) }
+  }, [onSent])
+  return progress
+}
+function Apply({ applicant, matches, sent, run, reload }: { applicant: Applicant; matches: number; sent: number; run: Run; reload: () => void }) {
   const { t } = useT()
-  const { problem, start } = useStart(null)
-  const helper = helperVersion()
+  const progress = useProgress(reload)
+  const { autoSend } = applicant.wishes
+  const [on, setOn] = useState(autoSend)
+  useEffect(() => setOn(autoSend), [autoSend])
+  const { problem, start } = useStart(null, on)
+  const helper = helperReady()
   const missing = missingFacts(applicant)
   if (missing.length || !helper) return (
     <div className="empty ready">
       <ol className="ready-steps" aria-label={t('Что нужно для отправки|What sending needs|지원에 필요한 단계')}>
         <Step done>{t('Резюме загружено|CV uploaded|이력서 업로드')}</Step>
         <Step done={!missing.length} now={missing.length > 0}>{t('Ответы для анкет|Answers for the forms|지원서 정보')}</Step>
-        <Step done={Boolean(helper)} now={!missing.length}>{t('Расширение для Chrome|Chrome extension|Chrome 확장 프로그램')}</Step>
+        <Step done={helper} now={!missing.length}>{t('Расширение для Chrome|Chrome extension|Chrome 확장 프로그램')}</Step>
       </ol>
-      {!missing.length ? <Install /> : missing.join() === 'authorizedIn' ? <RightToWork applicant={applicant} run={run} />
+      {!missing.length ? <Install outdated={helperVersion() !== undefined} /> : missing.join() === 'authorizedIn' ? <RightToWork applicant={applicant} run={run} />
         : <div className="ready-next"><p>{t('Для анкет не хватает|The forms also need|지원서에 더 필요한 정보')}: {missing.map(field => t(FACT[field]!)).join(', ')}.</p><a className="button primary" href="#/jobs/profile">{t('Дополнить анкету|Complete my details|정보 입력하기')}</a></div>}
     </div>
   )
+  const ask = (type: 'jobs:stop' | 'jobs:show') => postMessage({ type }, location.origin)
+  const busy = progress !== null && progress.working + progress.waiting > 0
   return (
+    <>
     <div className="links">
       <button className="primary large" disabled={!matches} onClick={start}><Icon name="send" />{sent >= applicant.wishes.perDay ? t('Ещё 10 заявок|10 more applications|10건 더 지원') : t('Начать отправку|Start applying|지원 시작')}</button>
-      <span className="muted">{t('Анкеты откроются уже заполненными. Submit нажимаешь ты.|The forms open already filled in. You press Submit.|작성된 지원서가 열리면 Submit을 직접 누르세요.')}</span>
+      <span className="muted">{on ? t('Анкеты откроются в соседних вкладках и уйдут сами. Не закрывай Chrome.|The forms open in other tabs and are sent by themselves. Keep Chrome open.|지원서가 다른 탭에서 열리고 자동으로 제출됩니다. Chrome을 닫지 마세요.') : t('Анкеты откроются уже заполненными. Submit нажимаешь ты.|The forms open already filled in. You press Submit.|작성된 지원서가 열리면 Submit을 직접 누르세요.')}</span>
       <Notice code={problem} />
     </div>
+    <label className="check auto-send"><input type="checkbox" checked={on} onChange={event => {
+      const next = event.target.checked
+      setOn(next)
+      // Turning it off counts at once, also for a form that is about to be sent.
+      if (!next) ask('jobs:stop')
+      void run(() => save({ wishes: { autoSend: next } })).then(done => { if (!done) setOn(autoSend) })
+    }} />
+      <span><b>{t('Отправлять без меня|Send without me|나 대신 제출하기')}</b> {t('Расширение само нажмёт Submit, когда анкета заполнена полностью. Тексты ИИ уйдут без твоей проверки, потом их видно в «Мои заявки». Капчу, согласие с условиями и вопросы, на которые нет ответа в «Моя анкета», оно оставит тебе.|The extension presses Submit itself when a form is complete. The texts of the AI go out without your check; you see them later in “My applications”. It leaves you captchas, terms to agree to and questions that “My details” does not answer.|지원서가 모두 작성되면 확장 프로그램이 Submit을 누릅니다. AI가 쓴 글은 확인 없이 제출되며 “내 지원”에서 볼 수 있습니다. 캡차, 약관 동의, “내 정보”에 답이 없는 질문은 직접 처리합니다.')}</span></label>
+    <div role="status">{busy && <div className="sending"><p>{progress.working > 0 && <span>{t(`В работе анкет: ${progress.working}.|Forms in progress: ${progress.working}.|작성 중: ${progress.working}건.`)} </span>}{progress.waiting > 0 && <b>{t(`Ждут твоего ответа: ${progress.waiting}.|Waiting for your answer: ${progress.waiting}.|내 답변 대기: ${progress.waiting}건.`)}</b>}</p>
+      <button className="secondary" onClick={() => ask('jobs:show')}>{progress.waiting > 0 ? t('Ответить|Answer|답변하기') : t('Показать|Show|보기')}</button>
+      {progress.running && progress.auto && <button className="link" onClick={() => ask('jobs:stop')}>{t('Остановить|Stop|중지')}</button>}</div>}</div>
+    </>
   )
 }
 function Step({ done = false, now = false, children }: { done?: boolean; now?: boolean; children: ReactNode }) {
@@ -199,14 +241,14 @@ function RightToWork({ applicant, run }: { applicant: Applicant; run: Run }) {
     </div>
   )
 }
-function Install() {
+function Install({ outdated }: { outdated: boolean }) {
   const { t } = useT()
   const [open, setOpen] = useState(false)
   if (WORKS_ON_A_PHONE) return <p>{t('Анкеты заполняет расширение для Chrome, оно работает на компьютере. Открой там applydesk.uz, а здесь пока отбери вакансии.|The forms are filled in by a Chrome extension that works on a computer. Open applydesk.uz there; here you can already sort the vacancies.|지원서 작성은 컴퓨터용 Chrome 확장 프로그램이 합니다. 컴퓨터에서 applydesk.uz를 여세요. 여기서는 공고를 골라 둘 수 있습니다.')}</p>
   return (
     <div className="install">
-      <div><p><b>{t('Осталось поставить расширение.|One thing left: the extension.|확장 프로그램만 설치하면 됩니다.')}</b> {t('Это 2 минуты. Оно заполняет анкеты на сайтах компаний. Нужен Chrome на компьютере.|It takes 2 minutes. It fills in the forms on the companies’ sites. You need Chrome on a computer.|2분이면 됩니다. 회사 사이트의 지원서를 대신 작성합니다. 컴퓨터용 Chrome이 필요합니다.')}</p>
-        <button className="primary" aria-expanded={open} onClick={() => setOpen(!open)}>{t('Как поставить|How to install|설치 방법')}</button></div>
+      <div><p>{outdated ? <><b>{t('Вышла новая версия расширения.|There is a new version of the extension.|확장 프로그램의 새 버전이 있습니다.')}</b> {t('Скачай её, распакуй поверх старой папки и нажми круглую стрелку на карточке расширения в chrome://extensions.|Download it, unpack it over the old folder and press the round arrow on its card in chrome://extensions.|다운로드해 기존 폴더에 덮어쓰고 chrome://extensions의 확장 프로그램 카드에서 새로고침 화살표를 누르세요.')}</> : <><b>{t('Осталось поставить расширение.|One thing left: the extension.|확장 프로그램만 설치하면 됩니다.')}</b> {t('Это 2 минуты. Оно заполняет анкеты на сайтах компаний. Нужен Chrome на компьютере.|It takes 2 minutes. It fills in the forms on the companies’ sites. You need Chrome on a computer.|2분이면 됩니다. 회사 사이트의 지원서를 대신 작성합니다. 컴퓨터용 Chrome이 필요합니다.')}</>}</p>
+        <button className="primary" aria-expanded={open} onClick={() => setOpen(!open)}>{outdated ? t('Как обновить|How to update|업데이트 방법') : t('Как поставить|How to install|설치 방법')}</button></div>
       {open && <ol>
         <li><a className="button primary" href="extension.zip" download>{t('Скачать расширение|Download the extension|확장 프로그램 받기')}</a> {t('и распаковать архив.|and unpack the archive.|후 압축을 푸세요.')}</li>
         <li>{t('Открыть в Chrome адрес|Open this address in Chrome:|Chrome에서 다음 주소를 여세요:')} <code>chrome://extensions</code></li>
@@ -229,19 +271,19 @@ function Vacancies({ state, applicant, run }: { state: JobsState; applicant: App
   const { wishes } = applicant
   const found = matches.filter(match => `${match.company} ${match.title} ${match.location} ${match.fit.have.join(' ')}`.toLowerCase().includes(text.trim().toLowerCase()))
   const days = Math.floor(matches.length / wishes.perDay)
-  const fillable = Boolean(helperVersion()) && !missingFacts(applicant).length
+  const fillable = helperReady() && !missingFacts(applicant).length
   return (
     <>
       <Filter applicant={applicant} run={run} />
+      <Criteria applicant={applicant} />
       <p className="job-counts">{t(
         `Сравнили ${counts.all}. Ниже ${wishes.minFit}%: ${counts.below}. Не подходят из-за визы, гражданства или языка: ${counts.blocked}.${wishes.hideFaang ? ` Скрыто у FAANG: ${counts.faang}.` : ''} Остальные в других регионах или по другой профессии.|Compared ${counts.all}. Below ${wishes.minFit}%: ${counts.below}. Closed by visa, citizenship or language: ${counts.blocked}.${wishes.hideFaang ? ` Hidden at FAANG: ${counts.faang}.` : ''} The rest are in other regions or professions.|비교한 공고 ${counts.all}개. ${wishes.minFit}% 미만 ${counts.below}개, 비자·국적·언어 조건 ${counts.blocked}개${wishes.hideFaang ? `, 숨긴 FAANG ${counts.faang}개` : ''}. 나머지는 다른 지역이나 직무입니다.`)}
         {updatedAt && <> {t('Обновлено|Updated|업데이트')} {new Date(updatedAt).toLocaleString(lang, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.</>}</p>
       {matches.length > 0 && days < 10 && <p className="notice">{t(`При ${wishes.perDay} заявках в день этого хватит примерно на ${days < 1 ? 'один день' : `${count(days, 'день', 'дня', 'дней')}`}. Чтобы вакансий стало больше, добавь регионы или снизь порог в фильтре.|At ${wishes.perDay} a day this lasts about ${days < 1 ? 'one day' : `${days} ${days === 1 ? 'day' : 'days'}`}. To get more, add regions or lower the threshold in the filter.|하루 ${wishes.perDay}건이면 약 ${Math.max(1, days)}일분입니다. 더 보려면 필터에서 지역을 추가하거나 기준을 낮추세요.`)}</p>}
       {matches.length > PAGE && <label className="search"><Icon name="search" /><input type="search" value={text} aria-label={t('Поиск по вакансиям|Search vacancies|공고 검색')} placeholder={t('Компания, должность, город, технология|Company, position, city, technology|회사, 직무, 도시, 기술')} onChange={event => { setText(event.target.value); setShown(PAGE) }} /></label>}
       {!found.length && !state.refreshing && <p className="empty">{matches.length ? t('По этому запросу ничего нет.|Nothing matches this search.|검색 결과가 없습니다.') : t('Добавь регионы или снизь порог в фильтре. Проверь и технологии в анкете: по ним считается совпадение.|Add regions or lower the threshold in the filter. Check the technologies in your details too: the fit depends on them.|필터에서 지역을 추가하거나 기준을 낮추세요. 내 정보의 기술 목록도 확인하세요.')}</p>}
-      <ul className="rows jobs">{found.slice(0, shown).map(match => <Vacancy key={match.id} match={match} fillable={fillable} run={run} onMarked={setMarked} />)}</ul>
+      <ul className="rows jobs">{found.slice(0, shown).map(match => <Vacancy key={match.id} match={match} own={applicant.profile.years} fillable={fillable} run={run} onMarked={setMarked} />)}</ul>
       {found.length > shown && <button className="secondary" onClick={() => setShown(shown + PAGE)}>{t('Показать ещё|Show more|더 보기')}</button>}
-      {found.length > 0 && <p className="muted job-note">{t('Процент считает сайт: должность 30, опыт 30, технологии 40. Выше стоят свежие вакансии и страны, где тебе не нужна виза. Настоящие правила отбора у каждой компании свои, поэтому это оценка, а не гарантия.|The site calculates the fit: position 30, experience 30, technologies 40. Fresh vacancies and countries where you need no visa come first. Every company screens by its own rules, so this is an estimate and not a guarantee.|적합도는 사이트가 계산합니다: 직무 30, 경력 30, 기술 40. 최근 공고와 비자가 필요 없는 나라가 먼저 표시됩니다. 회사마다 기준이 달라 참고용이며 보장은 아닙니다.')}</p>}
       <div role="status" className="undo-place">{marked && <div className="undo"><p>{t(STATUS[marked.status])}: <b>{marked.company}</b>, {marked.title}</p>
         <button className="secondary" onClick={() => { void run(async () => { await api('POST', `/jobs/applications/${marked.id}/delete`) }).then(done => { if (done) setMarked(null) }) }}>{t('Вернуть|Undo|되돌리기')}</button>
         <button className="icon-only" aria-label={t('Закрыть|Close|닫기')} onClick={() => setMarked(null)}><Icon name="close" /></button></div>}</div>
@@ -250,7 +292,7 @@ function Vacancies({ state, applicant, run }: { state: JobsState; applicant: App
 }
 /** Open for longer than this: often nobody reads the applications any more. */
 const OLD_MS = 180 * 86_400_000
-function Vacancy({ match, fillable, run, onMarked }: { match: Match; fillable: boolean; run: Run; onMarked: (application: Application) => void }) {
+function Vacancy({ match, own, fillable, run, onMarked }: { match: Match; own: number; fillable: boolean; run: Run; onMarked: (application: Application) => void }) {
   const { t, lang } = useT()
   const [busy, setBusy] = useState(false)
   const act = async (what: 'sent' | 'skip') => { setBusy(true); await run(async () => { onMarked(await api<Application>('POST', `/jobs/vacancies/${match.id}/${what}`, what === 'sent' ? { answers: [] } : {})) }); setBusy(false) }
@@ -267,6 +309,7 @@ function Vacancy({ match, fillable, run, onMarked }: { match: Match; fillable: b
       <div className="job-fit"><b className="job-score">{fit.score}%</b>
         <p>{fit.have.length > 0 && <span className="have">{fit.have.slice(0, 8).join(', ')}</span>}{fit.lack.length > 0 && <span>{t('Нет в резюме|Not in your CV|이력서에 없음')}: {fit.lack.slice(0, 5).join(', ')}</span>}
           <span>{years === null ? t('Опыт в вакансии не указан|Years of experience are not stated|요구 경력이 적혀 있지 않음') : years === -1 ? t('Для студентов и выпускников|For students and graduates|학생·졸업 예정자 대상') : years === 0 ? t('Опыт не обязателен|No experience needed|경력 무관') : t(`Нужен опыт от ${years} ${years === 1 ? 'года' : 'лет'}|${years}+ ${years === 1 ? 'year' : 'years'} of experience needed|요구 경력: ${years}년 이상`)}</span></p>
+        <Why match={match} own={own} />
       </div>
       <div className="row-practice job-buttons">
         {fillable ? <button className="secondary" onClick={start}><Icon name="send" />{t('Заполнить анкету|Fill in the form|지원서 작성')}</button>
@@ -278,23 +321,66 @@ function Vacancy({ match, fillable, run, onMarked }: { match: Match; fillable: b
     </li>
   )
 }
+/** Where the percentage of one vacancy comes from. */
+function Why({ match: { fit, years }, own }: { match: Match; own: number }) {
+  const { t } = useT()
+  const asked = fit.have.length + fit.lack.length
+  const rows = [
+    [t('Должность|Position|직무'), fit.parts.role, POINTS.role, fit.parts.role === POINTS.role ? t('совпадает с твоей|the same as yours|내 직무와 같음') : t('близкая к твоей|close to yours|내 직무와 비슷함')],
+    [t('Опыт|Experience|경력'), fit.parts.years, POINTS.years, years === null ? t(`не указан, у тебя ${own}|not stated, you have ${own}|명시되지 않음, 나는 ${own}년`) : years < 0 ? t('для студентов и выпускников|for students and graduates|학생·졸업 예정자 대상') : t(`нужно лет: ${years}, у тебя ${own}|${years} years needed, you have ${own}|${years}년 필요, 나는 ${own}년`)],
+    [t('Технологии|Technologies|기술'), fit.parts.skills, POINTS.skills, asked ? t(`есть ${fit.have.length} из ${asked}|you know ${fit.have.length} of ${asked}|${asked}개 중 ${fit.have.length}개 보유`) : t('в тексте не названы|not named in the text|본문에 없음')],
+  ] as const
+  return (
+    <details className="fit-why"><summary>{t(`Почему ${fit.score}%|Why ${fit.score}%|${fit.score}%인 이유`)}</summary>
+      <dl>{rows.map(([name, points, most, reason]) => <div key={name}><dt>{name}</dt><dd><b>{points}</b> {t(`из ${most}|of ${most}|/ ${most}`)}, {reason}</dd></div>)}</dl>
+      {fit.limit && fit.score === LIMITS[fit.limit] && <p>{t(`Не выше ${LIMITS[fit.limit]}%|At most ${LIMITS[fit.limit]}%|최대 ${LIMITS[fit.limit]}%`)}: {t(LIMIT[fit.limit])}.</p>}
+    </details>
+  )
+}
+const LIMIT: Record<FitLimit, string> = {
+  graduates: 'программа для студентов и выпускников, а у тебя уже есть опыт|a programme for students and graduates, and you already have experience|학생·졸업 예정자 프로그램인데 이미 경력이 있음', title: 'технологии из названия вакансии нет в твоём резюме|the technology in the title is not in your CV|제목에 있는 기술이 이력서에 없음',
+  level: 'не хватает больше двух лет опыта|more than two years of experience are missing|경력이 2년 넘게 부족함', language: 'нет ни одного из нужных языков программирования|none of the required programming languages is in your CV|필요한 프로그래밍 언어가 이력서에 하나도 없음',
+}
+/** The rules of the matching in plain words, with the numbers that the calculation really uses. */
+function Criteria({ applicant: { profile, wishes } }: { applicant: Applicant }) {
+  const { t } = useT()
+  const [, half, one, two, three] = YEARS_POINTS.map(([, points]) => points)
+  const roles = (wishes.roles.length ? wishes.roles : profile.roles).map(role => t(ROLE[role])).join(', ')
+  return (
+    <details className="panel criteria">
+      <summary>{t('Как считается совпадение|How the fit is calculated|적합도 계산 방법')} <span className="muted">{t(`должность ${POINTS.role}, опыт ${POINTS.years}, технологии ${POINTS.skills}, всего 100|position ${POINTS.role}, experience ${POINTS.years}, technologies ${POINTS.skills}, 100 in total|직무 ${POINTS.role}, 경력 ${POINTS.years}, 기술 ${POINTS.skills}, 합계 100`)}</span></summary>
+      <dl className="points">
+        <div><dt><b>{POINTS.role}</b> {t('Должность|Position|직무')}</dt><dd>{t(`Полный балл, если вакансия твоего направления (${roles}). Меньше, если близкая: например, просто Software Engineer. Чужие профессии не показываются.|Full points when the vacancy is your kind of work (${roles}). Fewer when it is close, for example just Software Engineer. Other professions are not shown.|내 직무(${roles})와 같으면 만점, Software Engineer처럼 비슷하면 감점됩니다. 다른 직무는 표시하지 않습니다.`)}</dd></div>
+        <div><dt><b>{POINTS.years}</b> {t('Опыт|Experience|경력')}</dt><dd>{t(`Сколько лет просит вакансия и сколько у тебя (${profile.years}). Хватает: ${POINTS.years}. Не хватает полгода: ${half}, года: ${one}, двух лет: ${two}, трёх: ${three}. Если в тексте срок не указан: ${YEARS_UNKNOWN}.|The years the vacancy asks for against yours (${profile.years}). Enough: ${POINTS.years}. Half a year short: ${half}, one year: ${one}, two: ${two}, three: ${three}. Not stated in the text: ${YEARS_UNKNOWN}.|공고의 요구 경력과 내 경력(${profile.years}년)을 비교합니다. 충분하면 ${POINTS.years}, 반년 부족 ${half}, 1년 ${one}, 2년 ${two}, 3년 ${three}, 명시되지 않으면 ${YEARS_UNKNOWN}점입니다.`)}</dd></div>
+        <div><dt><b>{POINTS.skills}</b> {t('Технологии|Technologies|기술')}</dt><dd>{t(`Какую часть технологий из текста вакансии ты знаешь. Полный балл уже с ${Math.round(SKILLS_ENOUGH * 100)}%: всё из длинного списка не знает никто. Git, Agile и алгоритмы не считаются недостающими.|Which part of the technologies in the text you know. ${Math.round(SKILLS_ENOUGH * 100)}% is enough for full points: nobody knows everything on a long list. Git, Agile and algorithms never count as missing.|공고에 나온 기술 중 내가 아는 비율입니다. 긴 목록을 다 아는 사람은 없으므로 ${Math.round(SKILLS_ENOUGH * 100)}%면 만점입니다. Git, Agile, 알고리즘은 부족한 기술로 세지 않습니다.`)}</dd></div>
+      </dl>
+      <h2>{t('Что ограничивает процент|What limits the percentage|적합도 상한')}</h2>
+      <ul>{(Object.keys(LIMITS) as FitLimit[]).map(limit => <li key={limit}>{t(`Не выше ${LIMITS[limit]}%|At most ${LIMITS[limit]}%|최대 ${LIMITS[limit]}%`)}: {t(LIMIT[limit])}.</li>)}</ul>
+      <h2>{t('Что не показывается совсем|What is not shown at all|표시하지 않는 공고')}</h2>
+      <p>{t('Вакансии, где компания не даёт визу, а она тебе нужна. Вакансии только для граждан США. Вакансии с обязательным языком, которого нет в резюме. FAANG и скрытые тобой компании и страны.|Vacancies whose company gives no visa when you need one. Vacancies for US citizens only. Vacancies that require a language your CV does not name. FAANG and the companies and countries you have hidden.|비자가 필요한데 지원하지 않는 공고, 미국 시민 전용 공고, 이력서에 없는 언어가 필수인 공고, FAANG과 직접 숨긴 회사·국가의 공고입니다.')}</p>
+      <h2>{t('Порядок в списке|The order of the list|정렬 순서')}</h2>
+      <p>{t('Сначала высокий процент, свежие вакансии и страны, где тебе не нужна виза. Вторая вакансия той же компании стоит ниже.|High percentages, fresh vacancies and countries where you need no visa come first. The second vacancy of the same company stands lower.|적합도가 높고 최근이며 비자가 필요 없는 나라의 공고가 먼저 나옵니다. 같은 회사의 두 번째 공고는 뒤로 갑니다.')}</p>
+      <p className="muted">{t('Это оценка сайта, а не гарантия: у каждой компании свои правила отбора. Технологии и опыт можно исправить в «Моя анкета».|This is an estimate of the site and not a guarantee: every company screens by its own rules. You can correct technologies and experience in “My details”.|사이트의 추정치이며 보장은 아닙니다. 회사마다 기준이 다릅니다. 기술과 경력은 “내 정보”에서 수정할 수 있습니다.')}</p>
+    </details>
+  )
+}
 function Checks<Value extends string>({ legend, names, chosen, onChange }: { legend: string; names: Record<Value, string>; chosen: Value[]; onChange: (next: Value[]) => void }) {
   const { t } = useT()
   return <fieldset className="checks"><legend>{legend}</legend>{(Object.keys(names) as Value[]).map(value => <label key={value} className="check"><input type="checkbox" checked={chosen.includes(value)} onChange={event => onChange(event.target.checked ? [...chosen, value] : chosen.filter(entry => entry !== value))} />{t(names[value])}</label>)}</fieldset>
 }
 function Filter({ applicant, run }: { applicant: Applicant; run: Run }) {
   const { t } = useT()
-  // A choice is visible at once. Quick choices are saved one after another, each with everything chosen so far.
+  // A choice is visible at once. Quick choices are saved one after another, and each saves only itself.
   const [wishes, setWishes] = useState(applicant.wishes)
   const latest = useRef(wishes), stored = useRef(wishes), line = useRef<Promise<unknown>>(Promise.resolve()), waiting = useRef(0)
   useEffect(() => {
     stored.current = applicant.wishes
     if (!waiting.current) setWishes(latest.current = applicant.wishes)
   }, [applicant.wishes])
-  const change = (part: Partial<typeof wishes>) => {
+  const change = (part: Partial<Wishes>) => {
     setWishes(latest.current = { ...latest.current, ...part })
     waiting.current++
-    line.current = line.current.then(() => run(() => save({ wishes: latest.current }))).then(done => {
+    line.current = line.current.then(() => run(() => save({ wishes: part }))).then(done => {
       waiting.current--
       if (!done) setWishes(latest.current = stored.current)
     })
@@ -371,6 +457,7 @@ function Sent({ entry, run }: { entry: Application; run: Run | null }) {
         </details>
       </div>
       <div className="row-facts"><span>{formatDate(entry.appliedAt, lang)}</span>{entry.fit !== null && <span>{t('Совпадение|Fit|적합도')} {entry.fit}%</span>}
+        {entry.auto && <span>{t('Отправлено без тебя|Sent without you|자동 제출')}</span>}
         {entry.status === 'interview' && <a href={`#/companies/${encodeURIComponent(entry.company)}`}>{t('Подготовиться к интервью|Prepare for the interview|면접 준비하기')}</a>}</div>
       <div className="job-status">
         <select aria-label={`${t('Статус|Status|상태')}: ${entry.company}, ${entry.title}`} className={`is-${entry.status}`} disabled={!run} value={entry.status} onChange={event => change({ status: event.target.value as ApplicationStatus })}>{APPLICATION_STATUSES.map(value => <option key={value} value={value}>{t(STATUS[value])}</option>)}</select>

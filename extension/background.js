@@ -2,6 +2,10 @@
 const SITE = chrome.runtime.getManifest().host_permissions[0].replace('/*', '')
 /** The next forms are filled in while you check the current one. */
 const OPEN_AT_ONCE = 3
+/** Forms that need you do not hold up the others, but more than this would only fill the window. */
+const WAIT_AT_MOST = 10
+/** A form that says nothing for so long is stuck: a page without a confirmation, a sign-in, no internet. */
+const STUCK_MS = 5 * 60_000
 
 const FORMS = /^(?:job-boards(?:\.eu)?\.(greenhouse)\.io|boards\.(greenhouse)\.io|jobs(?:\.eu)?\.(lever)\.co|jobs\.(ashbyhq)\.com)$/
 const decode = part => { try { return decodeURIComponent(part ?? '') } catch { return null } }
@@ -23,15 +27,25 @@ function isItsForm(own, address) {
 /** After sending, some companies show a page whose address no longer names the vacancy. */
 const isConfirmation = (own, address) => Boolean(own.submitted && vacancyAt(address)?.system === vacancyAt(own.vacancy.formUrl).system && /\/(confirmation|thanks)\b/.test(new URL(address).pathname))
 
-const emptyState = { running: false, lang: 'en', goal: 0, sent: 0, tabs: {}, seen: [], home: null }
+// `auto`: complete forms are sent without you. In `tabs`, `waiting` is a form that needs you and `tried` one that was already sent once.
+const emptyState = { running: false, auto: false, lang: 'en', goal: 0, sent: 0, tabs: {}, seen: [], home: null }
 const load = async () => ({ ...emptyState, ...(await chrome.storage.session.get('state')).state })
 // Changes wait for each other: two tabs may report at the same moment.
 let last = Promise.resolve()
 const change = work => {
-  const next = last.then(async () => { const state = await load(); const result = await work(state); await chrome.storage.session.set({ state }); return result })
+  const next = last.then(async () => { const state = await load(); const result = await work(state); await chrome.storage.session.set({ state }); tellSite(state); return result })
   last = next.catch(() => {})
   return next
 }
+
+/** Forms from the time before automatic sending are yours, too. */
+const isWaiting = (state, own) => Boolean(own.waiting || (state.auto && !own.auto))
+const progressOf = state => {
+  const tabs = Object.values(state.tabs), waiting = tabs.filter(own => isWaiting(state, own)).length
+  return { running: state.running, auto: state.auto, sent: state.sent, goal: state.goal, working: tabs.length - waiting, waiting }
+}
+/** The page of the site shows how far it is, also when it stays in the background. */
+const tellSite = state => { if (state.home) void chrome.tabs.sendMessage(state.home, { type: 'progress', progress: progressOf(state) }).catch(() => {}) }
 
 async function api(method, path, body) {
   // The cookie of the site goes along because the extension may open the site; no password is stored here.
@@ -46,21 +60,25 @@ function startOfDay() { const day = new Date(); day.setHours(0, 0, 0, 0); return
 
 /** Call inside `change`. */
 async function openMore(state) {
-  const need = OPEN_AT_ONCE - Object.keys(state.tabs).length
+  const { working, waiting } = progressOf(state)
+  const need = waiting < WAIT_AT_MOST ? OPEN_AT_ONCE - working : 0
   if (!state.running || need < 1) return
   const answer = await (await api('GET', `next?count=${need}&skip=${state.seen.slice(-600).join(',')}&since=${encodeURIComponent(startOfDay())}`)).json()
   state.sent = answer.sent
+  state.auto = answer.autoSend === true
   // Pressing the button again after the goal of the day means "a few more".
   if (!state.goal) state.goal = answer.sent < answer.perDay ? answer.perDay : answer.sent + 10
   const left = state.goal - state.sent - Object.keys(state.tabs).length
   for (const vacancy of answer.vacancies.slice(0, Math.max(0, left))) await openForm(state, vacancy)
+  if (state.auto && !Object.keys(state.tabs).length) state.running = false
 }
 /** Call inside `change`. Answers whether the form was opened. */
 async function openForm(state, vacancy, active = false) {
   state.seen.push(vacancy.id)
   if (!vacancy.formUrl.startsWith('https://') || !vacancyAt(vacancy.formUrl)?.key) return false
   const tab = await chrome.tabs.create({ url: vacancy.formUrl, active })
-  state.tabs[tab.id] = { vacancy: { id: vacancy.id, company: vacancy.company, title: vacancy.title, formUrl: vacancy.formUrl } }
+  // A form that you have chosen yourself waits for your look at it.
+  state.tabs[tab.id] = { auto: state.auto && !active, at: Date.now(), vacancy: { id: vacancy.id, company: vacancy.company, title: vacancy.title, formUrl: vacancy.formUrl } }
   return true
 }
 /** One form that you have chosen in the list. Forms that are already open stay as they are. */
@@ -71,7 +89,13 @@ async function openChosen(state, id) {
   Object.assign(state, { sent: answer.sent, goal: state.running && state.goal ? state.goal : answer.perDay })
   return answer.vacancies.length && await openForm(state, answer.vacancies[0], true) ? null : 'no_vacancy'
 }
-async function showNext(state) {
+async function showNext(state, looking = true) {
+  if (state.auto) {
+    // You may be busy in another tab. Only the place of a form that you were looking at is taken by the next one.
+    const next = Object.entries(state.tabs).find(([, own]) => isWaiting(state, own))?.[0] ?? state.home
+    if (looking && next) await chrome.tabs.update(Number(next), { active: true }).catch(() => {})
+    return
+  }
   const [next] = Object.keys(state.tabs)
   if (next) return void await chrome.tabs.update(Number(next), { active: true }).catch(() => {})
   // Nothing left: back to the list of what was sent.
@@ -79,27 +103,48 @@ async function showNext(state) {
   if (state.home) await chrome.tabs.update(state.home, { active: true }).catch(() => {})
 }
 
+const fromSite = sender => new URL(sender.url).origin === SITE
 const handlers = {
   wait: ({ ms }) => new Promise(resolve => setTimeout(resolve, Math.min(Number(ms) || 0, 5000), {})),
-  async start({ lang, vacancy }, sender) {
-    if (new URL(sender.url).origin !== SITE) return { error: 'failed' }
+  async start({ lang, vacancy, auto }, sender) {
+    if (!fromSite(sender)) return { error: 'failed' }
     return change(async state => {
       for (const id of Object.keys(state.tabs)) if (!await chrome.tabs.get(Number(id)).catch(() => null)) delete state.tabs[id]
       if (Number.isSafeInteger(vacancy)) {
         Object.assign(state, { lang, home: sender.tab.id })
         return { error: await openChosen(state, vacancy) }
       }
-      Object.assign(state, { running: true, lang, goal: 0, home: sender.tab.id, seen: Object.values(state.tabs).map(tab => tab.vacancy.id) })
+      Object.assign(state, { running: true, auto, lang, goal: 0, home: sender.tab.id, seen: Object.values(state.tabs).map(tab => tab.vacancy.id) })
       await openMore(state)
       const any = Object.keys(state.tabs).length > 0
-      if (any) await showNext(state)
-      else state.running = false
+      if (any && !state.auto) await showNext(state)
+      if (!any) state.running = false
       return { error: any ? null : 'no_vacancies' }
     })
   },
+  status: (_, sender) => change(async state => {
+    if (!fromSite(sender)) return null
+    const stuck = Object.values(state.tabs).filter(own => !isWaiting(state, own) && state.auto && Date.now() - own.at > STUCK_MS)
+    for (const own of stuck) own.waiting = true
+    if (stuck.length) await openMore(state).catch(() => {})
+    return progressOf(state)
+  }),
+  /** Forms that are already open stay: you can send them yourself. */
+  stop: (_, sender) => change(state => {
+    if (!fromSite(sender)) return null
+    state.running = false
+    for (const own of Object.values(state.tabs)) own.auto = false
+    return progressOf(state)
+  }),
+  show: (_, sender) => change(async state => {
+    if (!fromSite(sender)) return null
+    const [next] = Object.entries(state.tabs).sort(([, a], [, b]) => Number(isWaiting(state, b)) - Number(isWaiting(state, a)))[0] ?? []
+    if (next) await chrome.tabs.update(Number(next), { active: true }).catch(() => {})
+    return progressOf(state)
+  }),
   async hello(_, sender) {
     const state = await load(), own = state.tabs[sender.tab.id]
-    return own && (isItsForm(own, sender.url) || isConfirmation(own, sender.url)) ? { ...own, lang: state.lang, sent: state.sent, goal: state.goal } : null
+    return own && (isItsForm(own, sender.url) || isConfirmation(own, sender.url)) ? { ...own, auto: Boolean(own.auto && !own.tried), unattended: Boolean(own.auto), lang: state.lang, sent: state.sent, goal: state.goal } : null
   },
   async answers({ fields }, sender) {
     const own = (await load()).tabs[sender.tab.id]
@@ -114,16 +159,40 @@ const handlers = {
     for (let at = 0; at < bytes.length; at += 32768) text += String.fromCharCode(...bytes.subarray(at, at + 32768))
     return { base64: btoa(text), type: response.headers.get('content-type'), name: decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'CV.pdf') }
   },
-  /** You have pressed "Submit": what the form contained is kept until the company confirms it. */
-  async submitting({ answers, typed }, sender) {
-    await change(state => { const own = state.tabs[sender.tab.id]; if (own && isItsForm(own, sender.url)) own.submitted = { answers, typed, at: Date.now() } })
+  /** The last word before a form is sent without you. Each form gets it once, so nothing is ever sent twice. */
+  maySend: (_, sender) => change(async state => {
+    const own = state.tabs[sender.tab.id]
+    if (!state.running || !own?.auto || own.tried || !isItsForm(own, sender.url)) return { ok: false }
+    // The switch on the site may have been turned off, also on another device.
+    const now = await (await api('GET', `next?count=1&since=${encodeURIComponent(startOfDay())}`)).json()
+    if (!now.autoSend || now.sent >= state.goal) return { ok: false }
+    own.tried = true
+    return { ok: true }
+  }),
+  /** Something is left for you. The other forms go on meanwhile. */
+  waiting: (_, sender) => change(async state => {
+    const own = state.tabs[sender.tab.id]
+    if (!own || own.waiting) return {}
+    own.waiting = true
+    await openMore(state).catch(() => {})
     return {}
+  }),
+  /** The vacancy has no form any more. */
+  drop: async (_, sender) => ((await load()).tabs[sender.tab.id]?.auto ? leave(sender.tab.id) : null),
+  /** "Submit" was pressed: what the form contained is kept until the company confirms it. */
+  async submitting({ answers, typed, auto }, sender) {
+    return change(state => {
+      const own = state.tabs[sender.tab.id]
+      if (!own || !isItsForm(own, sender.url)) return { ok: false }
+      own.submitted = { answers, typed, auto: auto === true, at: Date.now() }
+      return { ok: true }
+    })
   },
   async sent(_, sender) {
     const own = (await load()).tabs[sender.tab.id]
     if (!own?.submitted) return null
-    const { answers, typed } = own.submitted
-    await post(`vacancies/${own.vacancy.id}/sent`, { answers, typed })
+    const { answers, typed, auto } = own.submitted
+    await post(`vacancies/${own.vacancy.id}/sent`, { answers, typed, auto })
     return leave(sender.tab.id)
   },
   async skip(_, sender) {
@@ -135,11 +204,12 @@ const handlers = {
 }
 /** Removes a finished form and goes on with the next one. */
 const leave = tabId => change(async state => {
+  const looking = Boolean((await chrome.tabs.get(tabId).catch(() => null))?.active)
   delete state.tabs[tabId]
-  await showNext(state)
+  await showNext(state, looking)
   await chrome.tabs.remove(tabId).catch(() => {})
   await openMore(state).catch(() => {})
-  if (state.running && Object.keys(state.tabs).length === 1) await showNext(state)
+  if (!state.auto && state.running && Object.keys(state.tabs).length === 1) await showNext(state)
   return {}
 })
 

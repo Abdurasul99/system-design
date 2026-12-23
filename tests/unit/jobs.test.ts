@@ -4,7 +4,7 @@ import { strToU8, zipSync } from 'fflate'
 import { knownAnswer, learnKey, toLearn, type Person } from '../../src/server/jobs/answers.ts'
 import { kindOf, readCv } from '../../src/server/jobs/cv.ts'
 import {
-  contactsIn, countriesIn, regionsOf, DEFAULT_WISHES, EMPTY_CONTACTS, EMPTY_FACTS, fitOf, isFaang, isNamed, isHidden, limitsIn, matchAll, missingFacts, monthsOfWork, plainText, profileIn, roleOf, skillsIn, withoutContacts, yearsIn,
+  contactsIn, countriesIn, regionsOf, DEFAULT_WISHES, EMPTY_CONTACTS, EMPTY_FACTS, fitOf, isFaang, isNamed, isHidden, LIMITS, limitsIn, matchAll, missingFacts, monthsOfWork, plainText, POINTS, profileIn, roleOf, skillsIn, withoutContacts, yearsIn,
   type FormField, type Vacancy,
 } from '../../src/shared/jobs.ts'
 import { CV, PDF } from '../jobs.ts'
@@ -73,6 +73,17 @@ test('fit: what everything else does not make up for', () => {
   // "Git" and "algorithms" stand in every text: they neither help much nor count as missing.
   assert.deepEqual(fitOf(profile, facts, vacancy({ skills: ['Node.js', 'Data structures', 'Distributed systems'] })).lack, [])
   assert.ok(score({ skills: ['Data structures', 'Distributed systems'], years: null }) < 70)
+})
+
+test('the percentage is the sum of its parts, and a limit has a reason', () => {
+  for (const part of [{}, { years: null }, { years: 5 }, { skills: ['Scala'] }, { role: 'software' as const }]) {
+    const { score, parts, limit } = fitOf(profile, facts, vacancy(part))
+    assert.equal(score, limit ? Math.min(LIMITS[limit], parts.role + parts.years + parts.skills) : parts.role + parts.years + parts.skills, JSON.stringify(part))
+    assert.ok(parts.role <= POINTS.role && parts.years <= POINTS.years && parts.skills <= POINTS.skills)
+  }
+  const limitOf = (part: Partial<Vacancy>) => fitOf(profile, facts, vacancy(part)).limit
+  assert.deepEqual([limitOf({}), limitOf({ years: -1 }), limitOf({ title: 'Ruby Engineer' }), limitOf({ years: 8 }), limitOf({ skills: ['Ruby', 'Docker', 'Redis'] })], [null, 'graduates', 'title', 'level', 'language'])
+  assert.equal(POINTS.role + POINTS.years + POINTS.skills, 100)
 })
 
 test('the order: fresh vacancies and countries without a visa first, companies take turns', () => {

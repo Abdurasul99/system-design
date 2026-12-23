@@ -219,6 +219,28 @@ test('wishes saved before a new one existed still work', async t => {
   assert.ok(without.matches.length < 3 || !without.matches.some(match => match.countries.includes('GB')))
 })
 
+test('sending without the person: off until it is turned on, and no other setting touches it', async t => {
+  const { json, state } = await ready(t)
+  const id = state.matches[0]!.id
+  assert.equal(state.applicant!.wishes.autoSend, false)
+  const next = () => json<{ autoSend: boolean }>('GET', '/api/jobs/next?count=1')
+  assert.equal((await next()).autoSend, false)
+  // Both are saved at the same moment from two pages that do not know of each other.
+  await Promise.all([json('PUT', '/api/jobs/applicant', { wishes: { autoSend: true } }), json('PUT', '/api/jobs/applicant', { wishes: { minFit: 80 } })])
+  assert.equal((await next()).autoSend, true)
+  const { wishes } = (await json<JobsState>('GET', '/api/jobs')).applicant!
+  assert.deepEqual([wishes.minFit, wishes.autoSend, wishes.hideFaang], [80, true, true])
+  assert.equal((await json<Application>('POST', `/api/jobs/vacancies/${id}/sent`, { answers: [{ question: 'Name', answer: 'Aziz' }], auto: true })).auto, true)
+})
+
+test('answers: a short fact that the AI took from the CV is marked, a letter is not', async t => {
+  const { json, state } = await ready(t, [text(JSON.stringify({ answers: [{ n: 0, answer: ['3'] }, { n: 1, answer: ['I build services.'] }, { n: 2, answer: [] }] }))])
+  const field = (id: string, label: string, type: string) => ({ id, label, type, options: [], required: true })
+  const reply = await json<{ answers: Record<string, string[]>; guessed: string[] }>('POST', `/api/jobs/vacancies/${state.matches[0]!.id}/answers`, { fields: [field('mail', 'Email', 'text'), field('years', 'Years of experience with Node.js', 'text'), field('why', 'Why us?', 'long'), field('other', 'Something the CV does not say', 'text')] })
+  assert.deepEqual(reply.guessed, ['years'])
+  assert.deepEqual(Object.keys(reply.answers).sort(), ['mail', 'why', 'years'])
+})
+
 test('a hidden company never gets the CV, not even by its direct address', async t => {
   const { call, json, db, state } = await ready(t)
   const [google] = await db.query<{ id: number }>(`INSERT INTO vacancies (source, board, external_id, company, title, location, url, form_url, role, skills, countries, limits, remote, body)

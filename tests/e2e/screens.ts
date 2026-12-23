@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, before, test } from 'node:test'
 import type { Page } from 'playwright-core'
-import type { JobsState } from '../../src/shared/jobs.ts'
+import { EXTENSION, type JobsState } from '../../src/shared/jobs.ts'
 import { JobStore } from '../../src/server/jobs/store.ts'
 import { base64, CV, fakeBoards, THREE_BOARDS } from '../jobs.ts'
 import { GUIDE, openPage, settled, signIn, startSite, type Site, type State } from './site.ts'
@@ -64,7 +64,17 @@ async function start() {
         await page.locator('.job-buttons .link').last().click()
         await page.locator('.undo').waitFor()
       }],
-      ['filter', 'jobs', page => page.locator('.job-filter summary').click()], ['how to install', 'jobs', page => page.locator('.install .primary').click()], ['applications', 'jobs/applications'],
+      ['filter', 'jobs', page => page.locator('.job-filter summary').click()],
+      ['how the fit is calculated', 'jobs', async page => { await page.locator('.criteria summary').click(); for (const summary of await page.locator('.fit-why summary').all()) await summary.click() }],
+      // As if the extension were installed and two forms were waiting.
+      ['forms in progress', 'jobs', async page => {
+        await page.evaluate(version => { document.documentElement.dataset.helper = version; location.hash = '#/jobs/applications' }, EXTENSION)
+        await page.locator('.add-by-hand').waitFor()
+        await page.evaluate(() => { location.hash = '#/jobs' })
+        await page.locator('.auto-send input').waitFor()
+        await page.evaluate(() => postMessage({ type: 'jobs:progress', progress: { running: true, auto: true, sent: 3, goal: 50, working: 3, waiting: 2 } }, location.origin))
+        await page.locator('.sending').waitFor()
+      }], ['how to install', 'jobs', page => page.locator('.install .primary').click()], ['applications', 'jobs/applications'],
       ['what was sent', 'jobs/applications', async page => { for (const summary of await page.locator('.sent-details summary').all()) await summary.click() }], ['add by hand', 'jobs/applications', page => page.locator('.add-by-hand').click()], ['details', 'jobs/profile'],
     ],
     learning: [

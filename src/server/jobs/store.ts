@@ -1,4 +1,4 @@
-import type { Applicant, Application, ApplicationStatus, JobsState, Vacancy } from '../../shared/jobs.ts'
+import type { Applicant, Application, ApplicationStatus, JobsState, Vacancy, Wishes } from '../../shared/jobs.ts'
 import { DEFAULT_WISHES, EMPTY_FACTS, matchAll, RULES } from '../../shared/jobs.ts'
 import type { Db } from '../db.ts'
 import { BOARDS } from './boards.ts'
@@ -6,7 +6,7 @@ import { describeFound, readBoard, readTexts, type Fetch } from './sources.ts'
 
 interface VacancyRow { id: number; company: string; title: string; location: string; url: string; role: Vacancy['role']; years: number | null; skills: string[]; countries: string[]; limits: string[]; remote: boolean; posted_at: string | null }
 interface ApplicantRow extends Pick<Applicant, 'contacts' | 'profile' | 'facts' | 'wishes'> { learned: Record<string, string>; cv_name: string; cv_text: string; updated_at: string }
-interface ApplicationRow { id: number; vacancy_id: number | null; company: string; title: string; location: string; url: string; status: ApplicationStatus; fit: number | null; cv_name: string; answers: Application['answers']; note: string; applied_at: string; status_at: string }
+interface ApplicationRow { id: number; auto: boolean; vacancy_id: number | null; company: string; title: string; location: string; url: string; status: ApplicationStatus; fit: number | null; cv_name: string; answers: Application['answers']; note: string; applied_at: string; status_at: string }
 export interface OpenVacancy extends Vacancy { formUrl: string; body: string; board: string }
 
 const toVacancy = (row: VacancyRow): Vacancy => ({ id: row.id, company: row.company, title: row.title, location: row.location, url: row.url, role: row.role, years: row.years, skills: row.skills, countries: row.countries, limits: row.limits, remote: row.remote, postedAt: row.posted_at })
@@ -99,10 +99,10 @@ export class JobStore {
       ON CONFLICT (user_id) DO UPDATE SET contacts = $2, profile = $3, facts = $4, wishes = $5, cv_name = $6, cv_file = $7, cv_text = $8, updated_at = now()`,
     [userId, JSON.stringify(about.contacts), JSON.stringify(about.profile), JSON.stringify(about.facts), JSON.stringify(about.wishes), cv.name, cv.base64, cv.text])
   }
-  /** Parts that are not given stay as they are, so two changes at the same moment do not undo each other. */
-  async saveAbout(userId: number, about: { [Part in 'contacts' | 'profile' | 'facts' | 'wishes']?: Applicant[Part] | undefined }) {
+  /** Parts that are not given stay as they are, so two changes at the same moment do not undo each other. The same holds for every single wish. */
+  async saveAbout(userId: number, about: { [Part in 'contacts' | 'profile' | 'facts']?: Applicant[Part] | undefined } & { wishes?: { [Wish in keyof Wishes]?: Wishes[Wish] | undefined } | undefined }) {
     const part = (value: unknown) => (value === undefined ? null : JSON.stringify(value))
-    return (await this.db.query('UPDATE applicants SET contacts = coalesce($2::jsonb, contacts), profile = coalesce($3::jsonb, profile), facts = coalesce($4::jsonb, facts), wishes = coalesce($5::jsonb, wishes), updated_at = now() WHERE user_id = $1 RETURNING user_id',
+    return (await this.db.query("UPDATE applicants SET contacts = coalesce($2::jsonb, contacts), profile = coalesce($3::jsonb, profile), facts = coalesce($4::jsonb, facts), wishes = wishes || coalesce($5::jsonb, '{}'), updated_at = now() WHERE user_id = $1 RETURNING user_id",
       [userId, part(about.contacts), part(about.profile), part(about.facts), part(about.wishes)])).length > 0
   }
   async learn(userId: number, answers: Record<string, string>) {
@@ -116,14 +116,14 @@ export class JobStore {
   // ---- Applications ----
   async applications(userId: number, id: number | null = null): Promise<Application[]> {
     const rows = await this.db.query<ApplicationRow>('SELECT * FROM applications WHERE user_id = $1 AND ($2::int IS NULL OR id = $2) ORDER BY applied_at DESC, id DESC', [userId, id])
-    return rows.map(row => ({ id: row.id, vacancyId: row.vacancy_id, company: row.company, title: row.title, location: row.location, url: row.url, status: row.status, fit: row.fit, cvName: row.cv_name, answers: row.answers, note: row.note, appliedAt: row.applied_at, statusAt: row.status_at }))
+    return rows.map(row => ({ id: row.id, vacancyId: row.vacancy_id, company: row.company, title: row.title, location: row.location, url: row.url, status: row.status, fit: row.fit, cvName: row.cv_name, answers: row.answers, note: row.note, appliedAt: row.applied_at, statusAt: row.status_at, auto: row.auto }))
   }
   /** `changed`: false when this vacancy had already been sent; the first record of what was sent is never overwritten. */
-  async record(userId: number, entry: Pick<Application, 'vacancyId' | 'company' | 'title' | 'location' | 'url' | 'status' | 'fit' | 'cvName' | 'answers'>): Promise<{ application: Application; changed: boolean }> {
+  async record(userId: number, entry: Pick<Application, 'vacancyId' | 'company' | 'title' | 'location' | 'url' | 'status' | 'fit' | 'cvName' | 'answers'> & { auto?: boolean }): Promise<{ application: Application; changed: boolean }> {
     const [row] = await this.db.query<{ id: number }>(`
-      INSERT INTO applications (user_id, vacancy_id, company, title, location, url, status, fit, cv_name, answers) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-      ON CONFLICT (user_id, vacancy_id) DO UPDATE SET status = $7, cv_name = $9, answers = $10, applied_at = now(), status_at = now() WHERE applications.status = 'skipped' AND $7 <> 'skipped'
-      RETURNING id`, [userId, entry.vacancyId, entry.company, entry.title, entry.location, entry.url, entry.status, entry.fit, entry.cvName, JSON.stringify(entry.answers)])
+      INSERT INTO applications (user_id, vacancy_id, company, title, location, url, status, fit, cv_name, answers, auto) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+      ON CONFLICT (user_id, vacancy_id) DO UPDATE SET status = $7, cv_name = $9, answers = $10, auto = $11, applied_at = now(), status_at = now() WHERE applications.status = 'skipped' AND $7 <> 'skipped'
+      RETURNING id`, [userId, entry.vacancyId, entry.company, entry.title, entry.location, entry.url, entry.status, entry.fit, entry.cvName, JSON.stringify(entry.answers), entry.auto ?? false])
     const id = row?.id ?? (await this.db.query<{ id: number }>('SELECT id FROM applications WHERE user_id = $1 AND vacancy_id = $2', [userId, entry.vacancyId]))[0]!.id
     return { application: (await this.applications(userId, id))[0]!, changed: Boolean(row) }
   }

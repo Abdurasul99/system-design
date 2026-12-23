@@ -44,6 +44,9 @@ before(async () => {
   patch('manifest.json', 'https://', 'http://')
   patch('background.js', 'url: vacancy.formUrl,', "url: vacancy.formUrl.replace('https:', 'http:'),")
   patch('background.js', "chrome.runtime.getManifest().host_permissions[0].replace('/*', '')", `'${site.url.slice(0, -1)}'`)
+  // The same steps with shorter waits.
+  patch('form.js', 'LAST_SECONDS = 8', 'LAST_SECONDS = 3')
+  patch('form.js', '25_000', '4_000')
   context = await chromium.launchPersistentContext(path.join(folder, 'profile'), {
     executablePath: executablePath!, headless: false, viewport: { width: 1280, height: 900 },
     // Every address leads to this computer, whatever the pages ask for.
@@ -150,6 +153,102 @@ test('one chosen vacancy: only its form is opened, a second click shows the same
   await fill.click()
   await page.locator('.job-buttons .notice', { hasText: 'can no longer be opened' }).waitFor()
   assert.equal(context.pages().length, before)
+})
+
+/** All three vacancies are open again, nothing is remembered and the switch "send without me" is on. */
+async function automatic() {
+  for (const tab of context.pages().slice(1)) await tab.close()
+  await site.db.query('DELETE FROM applications')
+  await site.db.query("UPDATE applicants SET learned = '{}'")
+  const { applicant } = await api<JobsState>('GET', '')
+  await api('PUT', '/applicant', { wishes: { ...applicant!.wishes, autoSend: false } })
+  await page.goto(`${site.url}#/jobs`)
+  await page.reload()
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/jobs/applicant')), page.getByLabel(/Send without me/).check()])
+}
+const applications = async () => (await api<JobsState>('GET', '')).applications
+
+test('sending without the person: a complete form goes out, forms with a question wait', { skip }, async () => {
+  await automatic()
+  await page.locator('.band .primary.large').click()
+  const lever = await formOf('lever')
+  await lever.waitForEvent('close')
+  const [sent, ...others] = await applications()
+  assert.deepEqual([sent!.company, sent!.status, sent!.auto, others.length], ['Octopus Energy', 'applied', true, 0])
+  assert.deepEqual(sent!.answers.map(pair => pair.answer), ['Aziz Karimov', 'aziz.karimov@example.com', 'Seoul, KOR', 'Yes'])
+
+  // The page of the site knows it without a reload and stays in front.
+  await page.locator('.sending b', { hasText: 'Waiting for your answer: 2' }).waitFor()
+  await page.locator('.day-goal b', { hasText: '1' }).waitFor()
+  const greenhouse = await formOf('greenhouse')
+  assert.deepEqual([await page.evaluate(() => document.visibilityState), await greenhouse.locator('.job-helper-open').count()], ['visible', 3])
+
+  // The open question is answered; what the AI took from the CV still needs a look, so the form stays.
+  await greenhouse.locator('#question_4').fill('80,000 EUR')
+  await panel(greenhouse).filter({ hasText: /The AI answered 2 questions/ }).waitFor()
+  await greenhouse.waitForTimeout(4500)
+  assert.equal((await applications()).length, 1)
+  const closed = greenhouse.waitForEvent('close')
+  await greenhouse.getByRole('button', { name: 'Submit application' }).click()
+  await closed
+  assert.deepEqual((await applications()).map(entry => [entry.company, entry.auto]), [['GitLab', false], ['Octopus Energy', true]])
+})
+
+test('sending without the person: "Stop" on the form and on the site', { skip }, async () => {
+  await automatic()
+  await page.locator('.band .primary.large').click()
+  const lever = await formOf('lever')
+  await panel(lever).filter({ hasText: /Sending in/ }).waitFor()
+  await lever.locator('#job-helper .main', { hasText: 'Stop' }).evaluate(button => (button as HTMLElement).click())
+  await panel(lever).filter({ hasText: 'Check the form and press Submit' }).waitFor()
+  await page.locator('.sending b', { hasText: 'Waiting for your answer: 3' }).waitFor()
+  await lever.waitForTimeout(4000)
+  assert.deepEqual(await applications(), [])
+
+  // The person begins to change the form while it counts down.
+  await automatic()
+  await page.locator('.band .primary.large').click()
+  const edited = await formOf('lever')
+  await panel(edited).filter({ hasText: /Sending in/ }).waitFor()
+  await edited.locator('input[name="name"]').press('End')
+  await panel(edited).filter({ hasText: 'Check the form and press Submit' }).waitFor()
+  await edited.waitForTimeout(4000)
+  assert.deepEqual(await applications(), [])
+
+  await automatic()
+  await page.locator('.band .primary.large').click()
+  const again = await formOf('lever')
+  await panel(again).filter({ hasText: /Sending in/ }).waitFor()
+  await page.getByLabel(/Send without me/).uncheck()
+  await panel(again).filter({ hasText: 'Check the form and press Submit' }).waitFor()
+  await again.waitForTimeout(4000)
+  assert.deepEqual(await applications(), [])
+})
+
+test('sending without the person: a captcha and a company that does not confirm are left to the person', { skip }, async () => {
+  await automatic()
+  await page.locator('.band .primary.large').click()
+  const lever = await formOf('lever')
+  await panel(lever).filter({ hasText: /Sending in/ }).waitFor()
+  await lever.evaluate(() => { document.body.insertAdjacentHTML('afterbegin', '<iframe title="captcha" src="about:blank#captcha" width="300" height="80"></iframe>') })
+  await panel(lever).filter({ hasText: 'Solve the captcha' }).waitFor()
+  await lever.waitForTimeout(4000)
+  assert.deepEqual(await applications(), [])
+
+  await automatic()
+  await page.locator('.band .primary.large').click()
+  const silent = await formOf('lever')
+  await panel(silent).filter({ hasText: /Sending in/ }).waitFor()
+  // The button counts its clicks and does nothing else.
+  await silent.evaluate(() => { const old = document.querySelector('#btn-submit')!, button = old.cloneNode(true) as HTMLElement; button.onclick = () => { button.dataset.clicks = String(Number(button.dataset.clicks ?? 0) + 1) }; old.replaceWith(button) })
+  await panel(silent).filter({ hasText: 'has not confirmed' }).waitFor()
+  // Filled in again after a reload, but never sent a second time by itself.
+  assert.equal(await silent.locator('#btn-submit').getAttribute('data-clicks'), '1')
+  await silent.reload()
+  await panel(silent).filter({ hasText: 'has not confirmed' }).waitFor()
+  await silent.waitForTimeout(4500)
+  assert.ok(silent.url().endsWith('/apply'))
+  assert.deepEqual(await applications(), [])
 })
 
 test('a form that the person opens on their own is left alone', { skip }, async () => {

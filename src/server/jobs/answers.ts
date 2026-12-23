@@ -102,7 +102,7 @@ export async function aiAnswers(ai: Ai, fields: FormField[], person: Person, vac
   const { profile, facts } = person
   const { data } = await ai.json('apply', answersSchema, {
     effort: 'low', fast: true,
-    system: `You fill in a job application for a candidate, who checks every answer before sending it. Use only what the CV and the facts say. Never invent or stretch employers, projects, numbers, years, technologies, citizenship or reasons. When they do not answer a question, return an empty list: the candidate will answer.
+    system: `You fill in a job application for a candidate, who may send it without reading it again. Use only what the CV and the facts say. Never invent or stretch employers, projects, numbers, years, technologies, citizenship or reasons. When they do not answer a question, return an empty list: the candidate will answer.
 - Write in the first person and in the language of the question, in plain words, the way a developer writes to a colleague. No flattery, no buzzwords, no placeholders, no greeting with a made-up name.
 - "short": one phrase or one number, under 150 characters. "long": 50-110 words. A cover letter: 110-160 words, two or three concrete things from the CV that match the vacancy, no signature.
 - "choice" and "several": copy the options exactly as written.
@@ -136,8 +136,11 @@ export async function factsIn(ai: Ai, person: Person, signal?: AbortSignal): Pro
   return { ...facts, since: /^(19|20)\d\d-(0[1-9]|1[0-2])$/.test(facts.since) ? facts.since : '' }
 }
 
-/** Known facts first, then what the person once typed, then the AI. Everything left over is for the person. */
-export async function answerForm(ai: Ai, fields: FormField[], person: Person, vacancy: About & { body: string }, signal?: AbortSignal): Promise<{ answers: Record<string, string[]>; error: unknown }> {
+/**
+ * Known facts first, then what the person once typed, then the AI. Everything left over is for the person.
+ * `guessed`: short facts that the AI took from the CV (a number, a yes or no). Such a form is never sent without the person.
+ */
+export async function answerForm(ai: Ai, fields: FormField[], person: Person, vacancy: About & { body: string }, signal?: AbortSignal): Promise<{ answers: Record<string, string[]>; guessed: string[]; error: unknown }> {
   const answers: Record<string, string[]> = {}, open: FormField[] = []
   for (const field of fields) {
     const known = knownAnswer(field, person, vacancy)
@@ -147,9 +150,12 @@ export async function answerForm(ai: Ai, fields: FormField[], person: Person, va
     else if (learned?.length && !PROMISE.test(field.label) && !PRIVATE_LIFE.test(field.label)) answers[field.id] = learned
     else if (known === undefined && forAi(field)) open.push(field)
   }
-  if (!open.length || !ai.configured || !isNamed(person.contacts)) return { answers, error: null }
+  if (!open.length || !ai.configured || !isNamed(person.contacts)) return { answers, guessed: [], error: null }
   // Without the AI the form is still mostly filled in.
-  try { return { answers: { ...answers, ...await aiAnswers(ai, open, person, vacancy, signal) }, error: null } } catch (error) { return { answers, error } }
+  try {
+    const written = await aiAnswers(ai, open, person, vacancy, signal)
+    return { answers: { ...answers, ...written }, guessed: open.filter(field => written[field.id] && field.type !== 'long').map(field => field.id), error: null }
+  } catch (error) { return { answers, guessed: [], error } }
 }
 
 /** What is worth remembering from a sent form: short answers that the person gave and that no rule knows. */

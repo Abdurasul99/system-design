@@ -16,7 +16,7 @@ const about = z.object({
     authorizedIn: z.array(z.string().regex(/^[A-Z]{2}$/)).max(60).nullable(), visa: short, salary: short, startDate: short, relocate: z.enum(['', 'yes', 'no']),
     company: short, title: short, since: z.string().regex(/^(\d{4}-\d{2})?$/), school: short, degree: short, discipline: short, privacy: z.boolean(),
   }),
-  wishes: z.object({ regions: z.array(z.enum(REGIONS)).max(REGIONS.length), roles: z.array(z.enum(ROLES)).max(ROLES.length), minFit: z.number().int().min(40).max(100), perDay: z.number().int().min(1).max(200), perCompany: z.number().int().min(1).max(20), hideFaang: z.boolean(), hidden: z.array(short).max(300), exceptCountries: z.array(z.string().regex(/^[A-Z]{2}$/)).max(60).default([]) }),
+  wishes: z.object({ regions: z.array(z.enum(REGIONS)).max(REGIONS.length), roles: z.array(z.enum(ROLES)).max(ROLES.length), minFit: z.number().int().min(40).max(100), perDay: z.number().int().min(1).max(200), perCompany: z.number().int().min(1).max(20), hideFaang: z.boolean(), hidden: z.array(short).max(300), exceptCountries: z.array(z.string().regex(/^[A-Z]{2}$/)).max(60), autoSend: z.boolean() }).partial(),
 })
 const pairs = z.array(z.object({ question: z.string().max(2000), answer: z.string().max(20_000) })).max(150)
 
@@ -85,7 +85,7 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
     const forms = await Promise.all(next.map(match => jobs.vacancy(match.id)))
     return c.json({
       vacancies: forms.flatMap(form => (form ? [{ id: form.id, company: form.company, title: form.title, formUrl: form.formUrl }] : [])),
-      sent: applications.filter(entry => entry.status !== 'skipped' && (!query.since || entry.appliedAt >= query.since)).length, perDay: applicant.wishes.perDay,
+      sent: applications.filter(entry => entry.status !== 'skipped' && (!query.since || entry.appliedAt >= query.since)).length, perDay: applicant.wishes.perDay, autoSend: applicant.wishes.autoSend,
     })
   })
   /** The vacancy and the person, when an application may be written at all. */
@@ -101,16 +101,16 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
     const { fields } = z.object({ fields: z.array(z.object({ id: z.string().min(1).max(300), label: z.string().max(2000), type: z.enum(FIELD_TYPES), options: z.array(z.string().max(500)).max(400), required: z.boolean() })).max(150) }).parse(await c.req.json())
     const found = await open(c.var.account.id, c.req.param('id'))
     if ('error' in found) return c.json({ error: found.error }, found.status)
-    const { answers, error } = await answerForm(ai.for(c.var.account), fields, found.person, found.vacancy, c.req.raw.signal)
-    return c.json({ answers, error: error ? aiFailure(error).body.error : null })
+    const { answers, guessed, error } = await answerForm(ai.for(c.var.account), fields, found.person, found.vacancy, c.req.raw.signal)
+    return c.json({ answers, guessed, error: error ? aiFailure(error).body.error : null })
   })
   app.post('/api/jobs/vacancies/:id/sent', async c => {
-    const body = z.object({ answers: pairs, typed: pairs.default([]) }).parse(await c.req.json())
+    const body = z.object({ answers: pairs, typed: pairs.default([]), auto: z.boolean().default(false) }).parse(await c.req.json())
     const found = await open(c.var.account.id, c.req.param('id'))
     if ('error' in found) return c.json({ error: found.error }, found.status)
     const { person, vacancy } = found
     await jobs.learn(c.var.account.id, toLearn(body.typed, person, vacancy))
-    const { application, changed } = await jobs.record(c.var.account.id, { vacancyId: vacancy.id, company: vacancy.company, title: vacancy.title, location: vacancy.location, url: vacancy.url, status: 'applied', fit: fitOf(person.profile, person.facts, vacancy).score, cvName: person.cvName, answers: body.answers })
+    const { application, changed } = await jobs.record(c.var.account.id, { vacancyId: vacancy.id, company: vacancy.company, title: vacancy.title, location: vacancy.location, url: vacancy.url, status: 'applied', fit: fitOf(person.profile, person.facts, vacancy).score, cvName: person.cvName, answers: body.answers, auto: body.auto })
     return c.json(application, changed ? 201 : 200)
   })
   app.post('/api/jobs/vacancies/:id/skip', async c => {

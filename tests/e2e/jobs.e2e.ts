@@ -108,6 +108,20 @@ test('quick changes on a slow connection: none of them is lost', async () => {
   await context.close()
 })
 
+test('the rules of the matching are on the page, with the reason for every percentage', async () => {
+  const { page, context, complaints } = await open('criteria')
+  assert.match(await page.locator('.criteria summary').innerText(), /должность 30, опыт 30, технологии 40, всего 100/)
+  await page.locator('.criteria summary').click()
+  assert.match(await page.locator('.criteria').innerText(), /Не хватает полгода: 27, года: 21, двух лет: 12, трёх: 5[\s\S]+Не выше 65%: нет ни одного из нужных языков/)
+  for (const row of await page.locator('.rows.jobs li').all()) {
+    await row.locator('.fit-why summary').click()
+    const points = (await row.locator('.fit-why dd b').allInnerTexts()).map(Number)
+    assert.equal(`${points.reduce((sum, value) => sum + value, 0)}%`, await row.locator('.job-score').innerText())
+  }
+  assert.deepEqual(complaints, [])
+  await context.close()
+})
+
 test('a wrong click is taken back at once or later in the list of applications', async () => {
   const { page, context, complaints } = await open('undo')
   const row = page.locator('.rows.jobs li', { hasText: 'GitLab' }), all = await page.locator('.rows.jobs li').count()
