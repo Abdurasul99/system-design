@@ -1,16 +1,17 @@
 import type { Applicant, Application, ApplicationStatus, JobNews, JobsState, Vacancy, VacancyRole, Wishes } from '../../shared/jobs.ts'
-import { DEFAULT_WISHES, EMPTY_FACTS, FRESH_DAYS, matchAll, relatedRoles, rolesOf, RULES } from '../../shared/jobs.ts'
+import { contactsIn, DEFAULT_WISHES, EMPTY_FACTS, FRESH_DAYS, isCountry, matchAll, relatedRoles, rolesOf, RULES } from '../../shared/jobs.ts'
 import type { Db } from '../db.ts'
 import { BOARDS } from './boards.ts'
+import { problemsOf, reviewAnswers } from './review.ts'
 import { describeFound, readBoard, readTexts, type Fetch } from './sources.ts'
 
-interface VacancyRow { id: number; company: string; title: string; location: string; url: string; role: Vacancy['role']; years: number | null; skills: string[]; countries: string[]; limits: string[]; remote: boolean; posted_at: string | null }
+interface VacancyRow { id: number; company: string; title: string; location: string; url: string; role: Vacancy['role']; years: number | null; skills: string[]; countries: string[]; limits: string[]; remote: boolean; visa_help: boolean; posted_at: string | null }
 interface ApplicantRow extends Pick<Applicant, 'contacts' | 'profile' | 'facts' | 'wishes'> { learned: Record<string, string>; facts_read: Record<string, string>; cv_name: string; cv_text: string; updated_at: string }
 interface ApplicationRow { id: number; auto: boolean; vacancy_id: number | null; company: string; title: string; location: string; url: string; status: ApplicationStatus; fit: number | null; cv_name: string; answers: Application['answers']; note: string; applied_at: string; status_at: string; interview_on: string }
 export interface OpenVacancy extends Vacancy { formUrl: string; body: string; board: string }
 
-const toVacancy = (row: VacancyRow): Vacancy => ({ id: row.id, company: row.company, title: row.title, location: row.location, url: row.url, role: row.role, years: row.years, skills: row.skills, countries: row.countries, limits: row.limits, remote: row.remote, postedAt: row.posted_at })
-const COLUMNS = 'id, company, title, location, url, role, years, skills, countries, limits, remote, posted_at'
+const toVacancy = (row: VacancyRow): Vacancy => ({ id: row.id, company: row.company, title: row.title, location: row.location, url: row.url, role: row.role, years: row.years, skills: row.skills, countries: row.countries, limits: row.limits, remote: row.remote, visaHelp: row.visa_help, postedAt: row.posted_at })
+const COLUMNS = 'id, company, title, location, url, role, years, skills, countries, limits, remote, visa_help, posted_at'
 const BODY_LIMIT = 4000
 const STALE_HOURS = 6
 const CACHE_MS = 10 * 60_000
@@ -67,11 +68,11 @@ export class JobStore {
     const clean = (_: string, value: unknown) => (typeof value === 'string' ? value.replaceAll('\0', '').toWellFormed().trim() : value)
     if (rows.length) {
       await this.db.query(`
-        INSERT INTO vacancies (source, board, company, rules, external_id, title, location, url, form_url, posted_at, body, role, years, skills, countries, limits, remote)
-        SELECT $1, $2, $3, $5, x.external_id, x.title, x.location, x.url, x.form_url, x.posted_at, x.body, x.role, x.years, x.skills, x.countries, x.limits, x.remote
-        FROM jsonb_to_recordset($4::jsonb) AS x(external_id text, title text, location text, url text, form_url text, posted_at timestamptz, body text, role text, years integer, skills text[], countries text[], limits text[], remote boolean)
+        INSERT INTO vacancies (source, board, company, rules, external_id, title, location, url, form_url, posted_at, body, role, years, skills, countries, limits, remote, visa_help)
+        SELECT $1, $2, $3, $5, x.external_id, x.title, x.location, x.url, x.form_url, x.posted_at, x.body, x.role, x.years, x.skills, x.countries, x.limits, x.remote, x.visa_help
+        FROM jsonb_to_recordset($4::jsonb) AS x(external_id text, title text, location text, url text, form_url text, posted_at timestamptz, body text, role text, years integer, skills text[], countries text[], limits text[], remote boolean, visa_help boolean)
         ON CONFLICT (source, board, external_id) DO UPDATE SET closed = false, rules = excluded.rules, company = excluded.company, title = excluded.title, location = excluded.location, url = excluded.url, form_url = excluded.form_url, posted_at = excluded.posted_at, body = excluded.body,
-          role = excluded.role, years = excluded.years, skills = excluded.skills, countries = excluded.countries, limits = excluded.limits, remote = excluded.remote`, [source, board, company, JSON.stringify(rows, clean), RULES])
+          role = excluded.role, years = excluded.years, skills = excluded.skills, countries = excluded.countries, limits = excluded.limits, remote = excluded.remote, visa_help = excluded.visa_help`, [source, board, company, JSON.stringify(rows, clean), RULES])
     }
     // Kept as a mark, so the same vacancy is recognised when it comes back.
     await this.db.query("UPDATE vacancies SET closed = true, body = '' WHERE source = $1 AND board = $2 AND NOT closed AND NOT (external_id = ANY($3))", [source, board, found.map(entry => entry.externalId)])
@@ -96,7 +97,10 @@ export class JobStore {
   // ---- The person ----
   async applicant(userId: number): Promise<(Applicant & { learned: Record<string, string>; cvText: string; factsRead: Record<string, string> }) | null> {
     const [row] = await this.db.query<ApplicantRow>('SELECT contacts, profile, facts, facts_read, wishes, learned, cv_name, cv_text, updated_at FROM applicants WHERE user_id = $1', [userId])
-    return row ? { contacts: row.contacts, profile: row.profile, facts: { ...EMPTY_FACTS, ...row.facts }, wishes: { ...DEFAULT_WISHES, ...row.wishes }, learned: row.learned, factsRead: row.facts_read, cvName: row.cv_name, cvText: row.cv_text, updatedAt: row.updated_at } : null
+    if (!row) return null
+    // An older reading of the CV took "South Korea, Suwon" for a city with the name of the country.
+    const contacts = isCountry(row.contacts.city) ? { ...row.contacts, city: contactsIn(row.cv_text).city } : row.contacts
+    return { contacts, profile: row.profile, facts: { ...EMPTY_FACTS, ...row.facts }, wishes: { ...DEFAULT_WISHES, ...row.wishes }, learned: row.learned, factsRead: row.facts_read, cvName: row.cv_name, cvText: row.cv_text, updatedAt: row.updated_at }
   }
   async cvFile(userId: number) {
     const [row] = await this.db.query<{ cv_name: string; cv_file: string }>('SELECT cv_name, cv_file FROM applicants WHERE user_id = $1', [userId])
@@ -121,6 +125,10 @@ export class JobStore {
   async learn(userId: number, answers: Record<string, string>) {
     if (Object.keys(answers).length) await this.db.query('UPDATE applicants SET learned = learned || $2::jsonb WHERE user_id = $1', [userId, JSON.stringify(answers)])
   }
+  /** A remembered answer that the person has corrected, or does not want to give again. */
+  async relearn(userId: number, question: string, answer: string | null) {
+    return (await this.db.query(answer === null ? 'UPDATE applicants SET learned = learned - $2::text WHERE user_id = $1 AND learned ? $2::text RETURNING user_id' : 'UPDATE applicants SET learned = jsonb_set(learned, ARRAY[$2::text], to_jsonb($3::text)) WHERE user_id = $1 AND learned ? $2::text RETURNING user_id', answer === null ? [userId, question] : [userId, question, answer])).length > 0
+  }
   /** The CV with everything read from it. The list of sent applications stays. */
   async forget(userId: number) {
     await this.db.query('DELETE FROM applicants WHERE user_id = $1', [userId])
@@ -129,7 +137,7 @@ export class JobStore {
   // ---- Applications ----
   async applications(userId: number, id: number | null = null): Promise<Application[]> {
     const rows = await this.db.query<ApplicationRow>('SELECT * FROM applications WHERE user_id = $1 AND ($2::int IS NULL OR id = $2) ORDER BY applied_at DESC, id DESC', [userId, id])
-    return rows.map(row => ({ id: row.id, vacancyId: row.vacancy_id, company: row.company, title: row.title, location: row.location, url: row.url, status: row.status, fit: row.fit, cvName: row.cv_name, answers: row.answers, note: row.note, appliedAt: row.applied_at, statusAt: row.status_at, interviewOn: row.interview_on, auto: row.auto }))
+    return rows.map(row => ({ id: row.id, vacancyId: row.vacancy_id, company: row.company, title: row.title, location: row.location, url: row.url, status: row.status, fit: row.fit, cvName: row.cv_name, answers: row.answers, note: row.note, appliedAt: row.applied_at, statusAt: row.status_at, interviewOn: row.interview_on, auto: row.auto, remarks: [] }))
   }
   /** `changed`: false when this vacancy had already been sent; the first record of what was sent is never overwritten. */
   async record(userId: number, entry: Pick<Application, 'vacancyId' | 'company' | 'title' | 'location' | 'url' | 'status' | 'fit' | 'cvName' | 'answers'> & { auto?: boolean }): Promise<{ application: Application; changed: boolean }> {
@@ -154,10 +162,22 @@ export class JobStore {
     const [person, applications, state] = await Promise.all([this.applicant(userId), this.applications(userId), this.state()])
     const refreshing = state !== null && Date.now() - Date.parse(state.startedAt) < 6 * 60_000 && Date.parse(state.updatedAt ?? '1970-01-01') < Date.parse(state.startedAt)
     const base = { applications, updatedAt: state?.updatedAt ?? null, refreshing }
-    if (!person) return { applicant: null, matches: [], counts: { all: 0, fit: 0, below: 0, blocked: 0, faang: 0 }, ...base }
-    const { learned: _learned, cvText: _text, factsRead: _read, ...applicant } = person
+    if (!person) return { applicant: null, matches: [], counts: { all: 0, fit: 0, below: 0, blocked: 0, faang: 0 }, problems: [], learned: {}, ...base }
+    const { learned, cvText: _text, factsRead: _read, ...applicant } = person
     const { list, all } = await this.vacancies(base.updatedAt, relatedRoles(rolesOf(applicant))), { matches, counts } = matchAll(applicant, list, applications)
-    return { applicant, matches, counts: { ...counts, all }, ...base }
+    return { applicant, matches, counts: { ...counts, all }, problems: problemsOf(person, applications), learned, ...base, applications: await this.reviewed(person, applications) }
+  }
+  /** Looks at every form that was sent the way the check looks at a new one. */
+  private async reviewed(person: Parameters<typeof reviewAnswers>[1], applications: Application[]): Promise<Application[]> {
+    const ids = applications.flatMap(entry => (entry.vacancyId && entry.status !== 'skipped' ? [entry.vacancyId] : []))
+    const texts = new Map(ids.length ? (await this.db.query<{ id: number; body: string; countries: string[] }>('SELECT id, body, countries FROM vacancies WHERE id = ANY($1)', [ids])).map(row => [row.id, row]) : [])
+    return applications.map(entry => {
+      const vacancy = entry.vacancyId === null ? undefined : texts.get(entry.vacancyId)
+      if (!vacancy || entry.status === 'skipped') return entry
+      // The text of a closed vacancy is gone, and without it a true sentence about the company would look invented.
+      const remarks = reviewAnswers(entry.answers, person, { company: entry.company, title: entry.title, countries: vacancy.countries, body: vacancy.body })
+      return { ...entry, remarks: vacancy.body ? remarks : remarks.filter(remark => remark.code !== 'claim') }
+    })
   }
   /** The short version for the first page. `since`: the beginning of the day where the person is. */
   async news(userId: number, since: string): Promise<JobNews> {

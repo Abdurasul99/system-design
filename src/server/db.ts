@@ -219,6 +219,7 @@ const MIGRATIONS = [
   // The day of the interview as the person wrote it: a day has no time zone.
   "ALTER TABLE applications ADD COLUMN interview_on text NOT NULL DEFAULT ''",
   "ALTER TABLE notes DROP CONSTRAINT notes_kind_check, ADD CONSTRAINT notes_kind_check CHECK (kind IN ('code','design','story','answer','round'))",
+  'ALTER TABLE vacancies ADD COLUMN visa_help boolean NOT NULL DEFAULT false',
 ]
 
 // Both drivers hand timestamps over as "2026-12-22 06:15:29.265+00"; the app uses ISO strings everywhere.

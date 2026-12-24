@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { APPLICATION_STATUSES, COUNTRY_NAMES, EXTENSION, isNamed, isOlder, LIMITS, missingFacts, OLDEST_EXTENSION, POINTS, REGIONS, ROLES, SKILLS, SKILLS_ENOUGH, YEARS_POINTS, YEARS_UNKNOWN, type Applicant, type Application, type ApplicationStatus, type FitLimit, type JobsState, type Match, type Region, type Role, type Wishes } from '../../shared/jobs.ts'
+import { APPLICATION_STATUSES, CHECKS_FROM, COUNTRY_NAMES, EXTENSION, isNamed, isOlder, LIMITS, missingFacts, OLDEST_EXTENSION, POINTS, REGIONS, ROLES, SKILLS, SKILLS_ENOUGH, stopsSending, YEARS_POINTS, YEARS_UNKNOWN, type Applicant, type Application, type ApplicationStatus, type FitLimit, type JobsState, type Match, type Region, type Role, type Wishes } from '../../shared/jobs.ts'
 import { api, ApiError, errorCode } from '../api.ts'
+import { Checkup, REMARK } from '../components/checkup.tsx'
 import { formatDate, Icon, Logo, Notice, Strip } from '../components/ui.tsx'
 import { useT } from '../i18n.tsx'
 import { prepareFor } from '../prepare.ts'
@@ -75,15 +76,17 @@ export function Jobs({ tab = '' }: { tab?: string | undefined }) {
           <h1>{matches.length ? t(`${count(matches.length, 'вакансия подходит', 'вакансии подходят', 'вакансий подходят')} твоему резюме|${matches.length} ${matches.length === 1 ? 'vacancy fits' : 'vacancies fit'} your CV|내 이력서에 맞는 공고 ${matches.length}개`) : state.refreshing ? t('Собираю вакансии|Collecting vacancies|공고를 모으는 중') : t('Подходящих вакансий пока нет|No suitable vacancies yet|아직 맞는 공고가 없습니다')}</h1>
           <Goal sent={sent} goal={applicant.wishes.perDay} />
         </div>
-        <Apply applicant={applicant} matches={matches.length} sent={sent} run={run} reload={load} />
+        <Apply applicant={applicant} matches={matches.length} sent={sent} run={run} reload={load} paused={state.problems.some(stopsSending)} />
       </div>
       <Notice code={error} />
+      {tab !== 'applications' && <Checkup applicant={applicant} problems={state.problems} onSave={parts => run(() => save(parts))} choose={(values, onChange) => <Several label={t('Страны|Countries|국가')} add={t('Добавить страну|Add a country|국가 추가')} values={values} all={CODES} nameOf={code => COUNTRY_NAMES[code]!} onChange={onChange} />} />}
       <Strip className="tabs job-tabs" label={t('Разделы|Sections|섹션')}>{TABS.map(([id, label]) => <a key={id} href={`#/jobs${id && `/${id}`}`} aria-current={id === active ? 'page' : undefined}>{t(label)}{id === 'applications' && <span className="muted"> {applications.filter(entry => entry.status !== 'skipped').length}</span>}</a>)}</Strip>
       {active === '' && <Vacancies state={state} applicant={applicant} run={run} />}
       {active === 'applications' && <Applications list={applications} run={run} />}
       {active === 'profile' && <><CvFile applicant={applicant} run={run} onFile={upload} />
         {/* Starts anew only when these details were saved: a change of the filter or of the switch above must not throw away what is being typed. */}
-        <Details key={JSON.stringify([applicant.contacts, applicant.profile, applicant.facts])} applicant={applicant} reading={reading} run={run} onNamed={readFacts} /></>}
+        <Details key={JSON.stringify([applicant.contacts, applicant.profile, applicant.facts])} applicant={applicant} reading={reading} run={run} onNamed={readFacts} />
+        <Learned answers={state.learned} run={run} /></>}
     </>
   )
 }
@@ -181,14 +184,16 @@ function useProgress(onSent: () => void) {
   }, [onSent])
   return progress
 }
-function Apply({ applicant, matches, sent, run, reload }: { applicant: Applicant; matches: number; sent: number; run: Run; reload: () => void }) {
+/** `paused`: the details contradict each other, so nothing goes out without a look. */
+function Apply({ applicant, matches, sent, run, reload, paused }: { applicant: Applicant; matches: number; sent: number; run: Run; reload: () => void; paused: boolean }) {
   const { t } = useT()
   const progress = useProgress(reload)
   const { autoSend } = applicant.wishes
   const [on, setOn] = useState(autoSend)
   useEffect(() => setOn(autoSend), [autoSend])
-  const { problem, start } = useStart(null, on)
-  const helper = helperReady()
+  const helper = helperReady(), old = helper && isOlder(helperVersion()!, CHECKS_FROM)
+  const alone = on && !paused && !old
+  const { problem, start } = useStart(null, alone)
   const missing = missingFacts(applicant)
   const left = Number(missing.length > 0) + Number(!helper)
   const ask = (type: 'jobs:stop' | 'jobs:show') => postMessage({ type }, location.origin)
@@ -197,7 +202,7 @@ function Apply({ applicant, matches, sent, run, reload }: { applicant: Applicant
   return (
     <section className="empty ready" aria-labelledby="auto-title">
       <div><h2 id="auto-title">{t('Автоматическая подача|Automatic applying|자동 지원')}</h2>
-        <p>{left ? t(`${left === 1 ? 'Остался 1 шаг' : `Осталось ${left} шага`}, потом здесь появится кнопка запуска.|${left === 1 ? 'One step' : `${left} steps`} to go, then the start button appears here.|${left}단계만 마치면 여기에 시작 버튼이 나타납니다.`) : on ? t('Расширение откроет анкеты, заполнит их и отправит.|The extension opens the forms, fills them in and sends them.|확장 프로그램이 지원서를 열어 작성하고 제출합니다.') : t('Расширение откроет и заполнит анкеты. Отправлять их будешь ты или оно само, выбери ниже.|The extension opens the forms and fills them in. Who sends them, you or the extension, you choose below.|확장 프로그램이 지원서를 열어 작성합니다. 직접 제출할지 자동으로 제출할지 아래에서 고르세요.')}</p></div>
+        <p>{left ? t(`${left === 1 ? 'Остался 1 шаг' : `Осталось ${left} шага`}, потом здесь появится кнопка запуска.|${left === 1 ? 'One step' : `${left} steps`} to go, then the start button appears here.|${left}단계만 마치면 여기에 시작 버튼이 나타납니다.`) : on && !alone ? <b>{paused ? t('Отправка без тебя на паузе: сначала проверь анкету ниже. Формы откроются заполненными, Submit нажимаешь ты.|Sending without you is paused: check your details below first. The forms open filled in, you press Submit.|자동 제출이 일시 중지되었습니다. 먼저 아래 정보를 확인하세요. 지원서는 작성된 채 열리고 Submit은 직접 누릅니다.') : t('Отправка без тебя работает с новой версией расширения: она сверяет каждую форму с резюме перед отправкой. Обнови его ниже.|Sending without you needs the new version of the extension: it compares every form with your CV before sending. Update it below.|자동 제출에는 새 버전의 확장 프로그램이 필요합니다. 제출 전에 모든 지원서를 이력서와 비교합니다. 아래에서 업데이트하세요.')}</b> : on ? t('Расширение откроет анкеты, заполнит их и отправит.|The extension opens the forms, fills them in and sends them.|확장 프로그램이 지원서를 열어 작성하고 제출합니다.') : t('Расширение откроет и заполнит анкеты. Отправлять их будешь ты или оно само, выбери ниже.|The extension opens the forms and fills them in. Who sends them, you or the extension, you choose below.|확장 프로그램이 지원서를 열어 작성합니다. 직접 제출할지 자동으로 제출할지 아래에서 고르세요.')}</p></div>
       {left > 0 && <ol className="ready-steps" aria-label={t('Что нужно для отправки|What sending needs|지원에 필요한 단계')}>
         <Step done>{t('Резюме загружено|CV uploaded|이력서 업로드')}</Step>
         <Step done={!missing.length} now={missing.length > 0}>{t('Ответы для анкет|Answers for the forms|지원서 정보')}</Step>
@@ -207,7 +212,7 @@ function Apply({ applicant, matches, sent, run, reload }: { applicant: Applicant
       {missing.join() === 'authorizedIn' ? <RightToWork applicant={applicant} run={run} />
         : missing.length ? <div className="ready-next"><p>{t('Для анкет не хватает|The forms also need|지원서에 더 필요한 정보')}: {missing.map(field => t(FACT[field]!)).join(', ')}.</p><a className="button primary" href="#/jobs/profile">{t('Дополнить анкету|Complete my details|정보 입력하기')}</a></div>
         : !helper ? <Install outdated={helperVersion() !== undefined} />
-        : isOlder(helperVersion()!, EXTENSION) && <details className="update"><summary>{t('Обнови расширение: новая версия берёт из резюме больше ответов|Update the extension: the new version answers more questions from your CV|확장 프로그램 업데이트: 새 버전은 이력서로 더 많은 질문에 답합니다')}</summary><Install outdated /></details>}
+        : isOlder(helperVersion()!, EXTENSION) && <details className="update"><summary>{t('Обнови расширение: новая версия сверяет каждую форму с резюме перед отправкой|Update the extension: the new version compares every form with your CV before it is sent|확장 프로그램 업데이트: 새 버전은 제출 전에 모든 지원서를 이력서와 비교합니다')}</summary><Install outdated /></details>}
       <label className="check auto-send"><input type="checkbox" checked={on} onChange={event => {
         const next = event.target.checked
         setOn(next)
@@ -215,10 +220,10 @@ function Apply({ applicant, matches, sent, run, reload }: { applicant: Applicant
         if (!next) ask('jobs:stop')
         void run(() => save({ wishes: { autoSend: next } })).then(done => { if (!done) setOn(autoSend) })
       }} />
-        <span><b>{t('Отправлять без меня|Send without me|나 대신 제출하기')}</b> {t('Расширение само нажмёт Submit, когда анкета заполнена полностью. Тексты ИИ уйдут без твоей проверки, потом их видно в «Мои заявки». Капчу, согласие с условиями и вопросы, на которые нет ответа в «Моя анкета», оно оставит тебе.|The extension presses Submit itself when a form is complete. The texts of the AI go out without your check; you see them later in “My applications”. It leaves you captchas, terms to agree to and questions that “My details” does not answer.|지원서가 모두 작성되면 확장 프로그램이 Submit을 누릅니다. AI가 쓴 글은 확인 없이 제출되며 “내 지원”에서 볼 수 있습니다. 캡차, 약관 동의, “내 정보”에 답이 없는 질문은 직접 처리합니다.')}</span></label>
+        <span><b>{t('Отправлять без меня|Send without me|나 대신 제출하기')}</b> {t('Расширение само нажмёт Submit, когда анкета заполнена полностью и сошлась с резюме. Письма ИИ ты увидишь уже потом, в «Мои заявки». Капчу, согласие с условиями и вопросы, на которые нет ответа в «Моя анкета», оно оставит тебе.|The extension presses Submit itself when a form is complete. The texts of the AI go out without your check; you see them later in “My applications”. It leaves you captchas, terms to agree to and questions that “My details” does not answer.|지원서가 모두 작성되면 확장 프로그램이 Submit을 누릅니다. AI가 쓴 글은 확인 없이 제출되며 “내 지원”에서 볼 수 있습니다. 캡차, 약관 동의, “내 정보”에 답이 없는 질문은 직접 처리합니다.')}</span></label>
       {!left && <div className="links">
-        <button className="primary large" disabled={!matches} onClick={start}><Icon name="send" />{sent >= applicant.wishes.perDay ? t('Ещё 10 заявок|10 more applications|10건 더 지원') : on ? t('Запустить автоподачу|Start automatic applying|자동 지원 시작') : t('Начать отправку|Start applying|지원 시작')}</button>
-        <span className="muted">{on ? t('Анкеты откроются в соседних вкладках и уйдут сами. Не закрывай Chrome.|The forms open in other tabs and are sent by themselves. Keep Chrome open.|지원서가 다른 탭에서 열리고 자동으로 제출됩니다. Chrome을 닫지 마세요.') : t('Анкеты откроются уже заполненными. Submit нажимаешь ты.|The forms open already filled in. You press Submit.|작성된 지원서가 열리면 Submit을 직접 누르세요.')}</span>
+        <button className="primary large" disabled={!matches} onClick={start}><Icon name="send" />{sent >= applicant.wishes.perDay ? t('Ещё 10 заявок|10 more applications|10건 더 지원') : alone ? t('Запустить автоподачу|Start automatic applying|자동 지원 시작') : t('Начать отправку|Start applying|지원 시작')}</button>
+        <span className="muted">{alone ? t('Анкеты откроются в соседних вкладках и уйдут сами. Не закрывай Chrome.|The forms open in other tabs and are sent by themselves. Keep Chrome open.|지원서가 다른 탭에서 열리고 자동으로 제출됩니다. Chrome을 닫지 마세요.') : t('Анкеты откроются уже заполненными. Submit нажимаешь ты.|The forms open already filled in. You press Submit.|작성된 지원서가 열리면 Submit을 직접 누르세요.')}</span>
         <Notice code={problem} />
       </div>}
       <div role="status">{busy && <div className="sending"><p>{progress.working > 0 && <span>{t(`В работе анкет: ${progress.working}.|Forms in progress: ${progress.working}.|작성 중: ${progress.working}건.`)} </span>}{progress.waiting > 0 && <b>{t(`Ждут твоего ответа: ${progress.waiting}.|Waiting for your answer: ${progress.waiting}.|내 답변 대기: ${progress.waiting}건.`)}</b>}</p>
@@ -310,6 +315,7 @@ function Vacancy({ match, own, fillable, run, onMarked }: { match: Match; own: n
         <a href={match.url} target="_blank" rel="noopener noreferrer">{match.title}</a>
         <span className="job-place"><b>{match.company}</b> {match.location}</span>
         {match.postedAt && <span className="muted">{formatDate(match.postedAt, lang)}{Date.now() - Date.parse(match.postedAt) > OLD_MS && t(', открыта давно|, open for a long time|, 오래된 공고')}</span>}
+        {match.visaHelp && <span className="tag">{t('Помогают с визой или переездом|Help with visa or relocation|비자·이주 지원')}</span>}
       </div>
       <div className="job-fit"><b className="job-score">{fit.score}%</b>
         <p>{fit.have.length > 0 && <span className="have">{fit.have.slice(0, 8).join(', ')}</span>}{fit.lack.length > 0 && <span>{t('Нет в резюме|Not in your CV|이력서에 없음')}: {fit.lack.slice(0, 5).join(', ')}</span>}
@@ -344,7 +350,7 @@ function Why({ match: { fit, years }, own }: { match: Match; own: number }) {
 }
 const LIMIT: Record<FitLimit, string> = {
   graduates: 'программа для студентов и выпускников, а у тебя уже есть опыт|a programme for students and graduates, and you already have experience|학생·졸업 예정자 프로그램인데 이미 경력이 있음', title: 'технологии из названия вакансии нет в твоём резюме|the technology in the title is not in your CV|제목에 있는 기술이 이력서에 없음',
-  level: 'не хватает больше двух лет опыта|more than two years of experience are missing|경력이 2년 넘게 부족함', language: 'нет ни одного из нужных языков программирования|none of the required programming languages is in your CV|필요한 프로그래밍 언어가 이력서에 하나도 없음',
+  level: 'не хватает больше двух лет опыта|more than two years of experience are missing|경력이 2년 넘게 부족함', main: 'главный язык вакансии не из твоего резюме|the main language of the vacancy is not in your CV|공고의 주 언어가 이력서에 없음', language: 'нет ни одного из нужных языков программирования|none of the required programming languages is in your CV|필요한 프로그래밍 언어가 이력서에 하나도 없음',
 }
 /** The rules of the matching in plain words, with the numbers that the calculation really uses. */
 function Criteria({ applicant: { profile, wishes } }: { applicant: Applicant }) {
@@ -364,7 +370,7 @@ function Criteria({ applicant: { profile, wishes } }: { applicant: Applicant }) 
       <h2>{t('Что не показывается совсем|What is not shown at all|표시하지 않는 공고')}</h2>
       <p>{t('Вакансии, где компания не даёт визу, а она тебе нужна. Вакансии только для граждан США. Вакансии с обязательным языком, которого нет в резюме. FAANG и скрытые тобой компании и страны.|Vacancies whose company gives no visa when you need one. Vacancies for US citizens only. Vacancies that require a language your CV does not name. FAANG and the companies and countries you have hidden.|비자가 필요한데 지원하지 않는 공고, 미국 시민 전용 공고, 이력서에 없는 언어가 필수인 공고, FAANG과 직접 숨긴 회사·국가의 공고입니다.')}</p>
       <h2>{t('Порядок в списке|The order of the list|정렬 순서')}</h2>
-      <p>{t('Сначала высокий процент, свежие вакансии и страны, где тебе не нужна виза. Вторая вакансия той же компании стоит ниже.|High percentages, fresh vacancies and countries where you need no visa come first. The second vacancy of the same company stands lower.|적합도가 높고 최근이며 비자가 필요 없는 나라의 공고가 먼저 나옵니다. 같은 회사의 두 번째 공고는 뒤로 갑니다.')}</p>
+      <p>{t('Сначала высокий процент, свежие вакансии, страны, где тебе не нужна виза, и компании, которые обещают помочь с визой. Вторая вакансия той же компании стоит ниже.|High percentages, fresh vacancies, countries where you need no visa and companies that promise help with it come first. The second vacancy of the same company stands lower.|적합도가 높고 최근이며, 비자가 필요 없는 나라이거나 비자를 지원하는 회사의 공고가 먼저 나옵니다. 같은 회사의 두 번째 공고는 뒤로 갑니다.')}</p>
       <p className="muted">{t('Это оценка сайта, а не гарантия: у каждой компании свои правила отбора. Технологии и опыт можно исправить в «Моя анкета».|This is an estimate of the site and not a guarantee: every company screens by its own rules. You can correct technologies and experience in “My details”.|사이트의 추정치이며 보장은 아닙니다. 회사마다 기준이 다릅니다. 기술과 경력은 “내 정보”에서 수정할 수 있습니다.')}</p>
     </details>
   )
@@ -412,11 +418,12 @@ function Filter({ applicant, run }: { applicant: Applicant; run: Run }) {
 /** `named`: the page has no tab above that says what this list is. */
 function Applications({ list, run, named = false }: { list: Application[]; run: Run; named?: boolean }) {
   const { t } = useT()
-  const [status, setStatus] = useState<ApplicationStatus | ''>('')
+  const [status, setStatus] = useState<ApplicationStatus | 'wrong' | ''>('')
   const [shown, setShown] = useState(PAGE)
   const [adding, setAdding] = useState(false)
   const sent = list.filter(entry => entry.status !== 'skipped')
-  const found = status ? list.filter(entry => entry.status === status) : sent
+  const wrong = sent.filter(entry => entry.remarks.length)
+  const found = status === 'wrong' ? wrong : status ? list.filter(entry => entry.status === status) : sent
   return (
     <section>
       <h2 className={named ? '' : 'sr-only'}>{t('Мои заявки|My applications|내 지원')}</h2>
@@ -435,12 +442,29 @@ function Applications({ list, run, named = false }: { list: Application[]; run: 
       {list.length > 0 && <Strip group className="chips" label={t('Статус|Status|상태')}>
         <button aria-pressed={!status} onClick={() => setStatus('')}>{t('Все|All|전체')} {sent.length}</button>
         {APPLICATION_STATUSES.map(value => { const number = list.filter(entry => entry.status === value).length; return number > 0 && <button key={value} aria-pressed={status === value} onClick={() => { setStatus(value); setShown(PAGE) }}>{t(STATUS[value])} {number}</button> })}
+        {wrong.length > 0 && <button aria-pressed={status === 'wrong'} onClick={() => { setStatus('wrong'); setShown(PAGE) }}>{t('С ошибкой|With a mistake|오류 있음')} {wrong.length}</button>}
       </Strip>}
       {!adding && <button className="link add-by-hand" onClick={() => setAdding(true)}>{t('Добавить заявку, отправленную в другом месте|Add an application sent elsewhere|다른 곳에서 지원한 내역 추가')}</button>}
       {!found.length && <p className="empty">{t('Здесь появится каждая отправленная заявка: компания, дата, резюме и ответы.|Every application you send appears here: company, date, CV and answers.|제출한 지원이 여기에 표시됩니다: 회사, 날짜, 이력서, 답변.')}</p>}
       <ul className="rows jobs">{found.slice(0, shown).map(entry => <Sent key={entry.id} entry={entry} run={run} />)}</ul>
       {found.length > shown && <button className="secondary" onClick={() => setShown(shown + PAGE)}>{t('Показать ещё|Show more|더 보기')}</button>}
     </section>
+  )
+}
+/** Answers that were typed into a form once. They are given again, so a wrong one has to be found and corrected. */
+function Learned({ answers, run }: { answers: Record<string, string>; run: Run }) {
+  const { t } = useT()
+  const list = Object.entries(answers).sort(([a], [b]) => a.localeCompare(b))
+  if (!list.length) return null
+  const change = (question: string, answer: string | null) => run(() => api<JobsState>('PUT', '/jobs/learned', { question, answer }))
+  return (
+    <details className="panel learned">
+      <summary>{t('Запомненные ответы|Remembered answers|기억한 답변')} <span className="muted">{list.length}. {t('Их ты дал в анкетах, и сайт повторяет их в следующих|You gave them in forms, and the site repeats them in the next ones|지원서에 입력한 답변을 다음 지원서에도 사용합니다')}</span></summary>
+      <ul>{list.map(([question, answer]) => (
+        <li key={question}><label>{question.replaceAll('{company}', '…')}<input defaultValue={answer} maxLength={200} onBlur={event => { const next = event.target.value.trim(); if (!next) event.target.value = answer; else if (next !== answer) void change(question, next) }} /></label>
+          <button className="icon-only" aria-label={`${t('Забыть|Forget|삭제')}: ${question}`} onClick={() => void change(question, null)}><Icon name="close" /></button></li>
+      ))}</ul>
+    </details>
   )
 }
 function Sent({ entry, run }: { entry: Application; run: Run }) {
@@ -455,6 +479,7 @@ function Sent({ entry, run }: { entry: Application; run: Run }) {
       <div className="row-main">
         {entry.url ? <a href={entry.url} target="_blank" rel="noopener noreferrer">{entry.title}</a> : <strong>{entry.title}</strong>}
         <span className="job-place"><b>{entry.company}</b> {entry.location}</span>
+        {entry.remarks.length > 0 && <div className="remarks">{entry.remarks.map((remark, index) => <p key={index}>{t(REMARK[remark.code])}: <strong>{remark.words}</strong></p>)}</div>}
         <details className="sent-details"><summary>{t('Что отправлено|What was sent|보낸 내용')}</summary>
           {entry.cvName ? <p>{t('Резюме|CV|이력서')}: {entry.cvName}</p> : <p>{t('Эта заявка отмечена вручную, ответы не записаны.|This application was added by hand, the answers were not recorded.|직접 추가한 지원이라 답변 기록이 없습니다.')}</p>}
           {!entry.answers.length && (asking ? <p className="links"><button className="secondary wrong" onClick={remove}>{t('Да, удалить запись|Yes, delete this record|네, 기록을 삭제')}</button><button className="link" onClick={() => setAsking(false)}>{t('Отмена|Cancel|취소')}</button></p>

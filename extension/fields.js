@@ -116,8 +116,9 @@ globalThis.formFields = (() => {
       type(element, value.split(',')[0])
       options = await until(() => { const found = optionsOf(element).filter(option => words(option).toLowerCase().includes(value.split(',')[0].trim().toLowerCase())); return found.length ? found : null }, 3500) ?? []
     }
-    const country = value.split(',')[1]?.trim().toLowerCase()
-    const option = options.find(entry => same(words(entry), value)) ?? (country && options.find(entry => words(entry).toLowerCase().includes(country))) ?? options[0]
+    // "Suwon, South Korea": the list also knows other towns whose names contain these letters. Nothing is better than a wrong one.
+    const [first = '', country = ''] = value.split(',').map(part => part.trim().toLowerCase()), begins = options.filter(entry => words(entry).toLowerCase().startsWith(first))
+    const option = options.find(entry => same(words(entry), value)) ?? (country ? begins.find(entry => words(entry).toLowerCase().includes(country)) : begins[0] ?? (options.length === 1 ? options[0] : undefined))
     if (option) { option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, view: window })); option.click() }
     else type(element, '')
     await closeMenu(element)

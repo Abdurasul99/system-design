@@ -4,7 +4,7 @@ import { strToU8, zipSync } from 'fflate'
 import { knownAnswer, learnKey, toLearn, type Person } from '../../src/server/jobs/answers.ts'
 import { kindOf, readCv } from '../../src/server/jobs/cv.ts'
 import {
-  contactsIn, countriesIn, regionsOf, DEFAULT_WISHES, EMPTY_CONTACTS, EMPTY_FACTS, fitOf, isFaang, isNamed, isHidden, LIMITS, limitsIn, matchAll, missingFacts, monthsOfWork, plainText, POINTS, profileIn, roleOf, skillsIn, withoutContacts, yearsIn,
+  contactsIn, countriesIn, regionsOf, DEFAULT_WISHES, EMPTY_CONTACTS, EMPTY_FACTS, fitOf, isFaang, isNamed, isHidden, LIMITS, limitsIn, matchAll, missingFacts, plainText, POINTS, profileIn, roleOf, skillsIn, withoutContacts, workIn, yearsIn,
   type FormField, type Vacancy,
 } from '../../src/shared/jobs.ts'
 import { CV, PDF } from '../jobs.ts'
@@ -13,7 +13,7 @@ const NOW = new Date('2026-12-23')
 const contacts = contactsIn(CV), profile = profileIn(CV, NOW)
 const facts = { ...EMPTY_FACTS, authorizedIn: ['KR'] }
 let id = 0
-const vacancy = (part: Partial<Vacancy> = {}): Vacancy => ({ id: ++id, company: 'Example', title: `Backend Engineer ${id}`, location: 'Seoul', url: '', role: 'backend', years: 2, skills: ['Node.js', 'PostgreSQL', 'Docker'], countries: ['KR'], remote: false, limits: [], postedAt: null, ...part })
+const vacancy = (part: Partial<Vacancy> = {}): Vacancy => ({ id: ++id, company: 'Example', title: `Backend Engineer ${id}`, location: 'Seoul', url: '', role: 'backend', years: 2, skills: ['Node.js', 'PostgreSQL', 'Docker'], countries: ['KR'], remote: false, limits: [], visaHelp: false, postedAt: null, ...part })
 
 test('technologies: whole names, not parts of other words', () => {
   for (const [text, has, not] of [
@@ -141,9 +141,9 @@ test('a CV: contacts, years, roles', () => {
   assert.ok(profile.roles.includes('backend'))
   assert.deepEqual(profile.languages, ['English', 'Korean'])
   // Study does not count and two jobs at the same time count once.
-  assert.equal(monthsOfWork('Опыт работы\nА\n01.2024 - 12.2024\nКурсы\n01.2020 - 12.2022', NOW), 11)
-  assert.equal(monthsOfWork('경력사항\nA\n2024.01 - 2024.12\n프로젝트\n2020.01 - 2022.12', NOW), 11)
-  assert.equal(monthsOfWork('EXPERIENCE\nA\nJan 2024 - Dec 2024\nB\nJun 2024 - Dec 2024\nEDUCATION\nX University\n2018 - 2022', NOW), 11)
+  assert.deepEqual(workIn('Опыт работы\nА\n01.2024 - 12.2024\nКурсы\n01.2020 - 12.2022', NOW), { developer: 11, other: 0 })
+  assert.deepEqual(workIn('경력사항\nA\n2024.01 - 2024.12\n프로젝트\n2020.01 - 2022.12', NOW), { developer: 11, other: 0 })
+  assert.deepEqual(workIn('EXPERIENCE\nA\nJan 2024 - Dec 2024\nB\nJun 2024 - Dec 2024\nEDUCATION\nX University\n2018 - 2022', NOW), { developer: 11, other: 0 })
   assert.deepEqual(missingFacts({ contacts: { ...contacts, phone: ' ' }, facts: EMPTY_FACTS }), ['phone', 'authorizedIn'])
 })
 

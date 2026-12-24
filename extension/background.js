@@ -1,5 +1,7 @@
 // Keeps the queue: opens forms, talks to the site and remembers which tab belongs to which vacancy.
 const SITE = chrome.runtime.getManifest().host_permissions[0].replace('/*', '')
+/** The site sends nothing without you through an extension that is too old to have its forms checked. */
+const VERSION = chrome.runtime.getManifest().version
 /** The next forms are filled in while you check the current one. */
 const OPEN_AT_ONCE = 3
 /** Forms that need you do not hold up the others, but more than this would only fill the window. */
@@ -68,7 +70,7 @@ async function openMore(state) {
   const { working, waiting } = progressOf(state)
   const need = waiting < WAIT_AT_MOST ? OPEN_AT_ONCE - working : 0
   if (!state.running || need < 1) return
-  const answer = await (await api('GET', `next?count=${need}&skip=${state.seen.slice(-600).join(',')}&since=${encodeURIComponent(startOfDay())}`)).json()
+  const answer = await (await api('GET', `next?count=${need}&skip=${state.seen.slice(-600).join(',')}&since=${encodeURIComponent(startOfDay())}&v=${VERSION}`)).json()
   state.sent = answer.sent
   state.auto = state.wanted && answer.autoSend === true
   // Pressing the button again after the goal of the day means "a few more".
@@ -90,7 +92,7 @@ async function openForm(state, vacancy, active = false) {
 async function openChosen(state, id) {
   const [opened] = Object.entries(state.tabs).find(([, own]) => own.vacancy.id === id) ?? []
   if (opened) { await chrome.tabs.update(Number(opened), { active: true }); return null }
-  const answer = await (await api('GET', `next?count=1&only=${id}&since=${encodeURIComponent(startOfDay())}`)).json()
+  const answer = await (await api('GET', `next?count=1&only=${id}&since=${encodeURIComponent(startOfDay())}&v=${VERSION}`)).json()
   Object.assign(state, { sent: answer.sent, goal: state.running && state.goal ? state.goal : answer.perDay })
   return answer.vacancies.length && await openForm(state, answer.vacancies[0], true) ? null : 'no_vacancy'
 }
@@ -155,6 +157,11 @@ const handlers = {
     const own = (await current()).tabs[sender.tab.id]
     return own && isItsForm(own, sender.url) ? post(`vacancies/${own.vacancy.id}/answers`, { fields, alone: Boolean(own.auto && !own.tried) }) : null
   },
+  /** The second look: the site compares what stands in the form with your CV and your details. */
+  async check({ answers }, sender) {
+    const own = (await current()).tabs[sender.tab.id]
+    return own && isItsForm(own, sender.url) ? post(`vacancies/${own.vacancy.id}/check`, { answers }) : null
+  },
   async cv(_, sender) {
     const own = (await current()).tabs[sender.tab.id]
     if (!own || !isItsForm(own, sender.url)) return null
@@ -169,7 +176,7 @@ const handlers = {
     const own = state.tabs[sender.tab.id]
     if (!state.running || !own?.auto || own.tried || !isItsForm(own, sender.url)) return { ok: false }
     // The switch on the site may have been turned off, also on another device.
-    const now = await (await api('GET', `next?count=1&since=${encodeURIComponent(startOfDay())}`)).json()
+    const now = await (await api('GET', `next?count=1&since=${encodeURIComponent(startOfDay())}&v=${VERSION}`)).json()
     if (!now.autoSend || now.sent >= state.goal) return { ok: false }
     await noteAttempt(own.vacancy.id)
     own.tried = true

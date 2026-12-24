@@ -37,7 +37,7 @@ async function start() {
   await new JobStore(site.db, fakeBoards(), THREE_BOARDS).refresh()
   const { applicant, matches } = await post('PUT', '/api/jobs/cv', { name: `CV_${'x'.repeat(60)}.txt`, data: base64(CV) }) as unknown as JobsState
   await post('PUT', '/api/jobs/applicant', { contacts: applicant!.contacts, profile: applicant!.profile, wishes: applicant!.wishes, facts: { ...applicant!.facts, authorizedIn: ['KR'] } })
-  await post('POST', `/api/jobs/vacancies/${matches[0]!.id}/sent`, { answers: [{ question: 'Why us?', answer: `A long word ${'x'.repeat(90)}` }] })
+  await post('POST', `/api/jobs/vacancies/${matches[0]!.id}/sent`, { answers: [{ question: 'Why us?', answer: `A long word ${'x'.repeat(90)}` }, { question: 'Expected salary', answer: '0' }], typed: [{ question: 'What is your nationality?', answer: 'Uzbek' }] })
   const told = { title: 'The report that took a minute', themes: ['incident', 'proud'], situation: 'The report took a minute.', task: 'I had to fix it in a week.', action: Array(14).fill('I measured the query, found a missing index and added it myself.').join(' '), result: 'It takes 2 seconds now.', lesson: 'I measure first.' }
   await post('PUT', '/api/notes/story/s-0000000a', told)
   await post('PUT', '/api/notes/story/s-0000000b', { title: `averylongword${'x'.repeat(80)}`, themes: ['conflict', 'pushback', 'feedback'], situation: 'We argued.', action: 'We talked and we decided.', result: 'Fine.' })
@@ -110,6 +110,11 @@ async function start() {
         await page.reload()
         await page.locator('.ready-ask select').selectOption('KR')
       }],
+      ['the check of the details', 'jobs', async page => {
+        await page.route('**/api/jobs', async route => { const response = await route.fetch(), state = await response.json(); state.problems = [{ code: 'permit', home: 'KR', citizen: 'UZ', given: ['AE'] }, { code: 'salary', zeros: 5 }, { code: 'notice', said: ['2-3 month', '03/01/2027'] }, { code: 'years', years: 4, developer: 2.3, other: 1.9, right: 3 }, { code: 'skills', names: ['C#'] }]; await route.fulfill({ response, json: state }) }, { times: 1 })
+        await page.reload()
+        await page.locator('.checkup li').nth(4).waitFor()
+      }],
       // Only the answer is pretended, so the vacancy stays for the other sizes.
       ['undo', 'jobs', async page => {
         await page.route('**/skip', route => route.fulfill({ json: { id: 1, status: 'skipped', company: 'A company with a very long name', title: 'Senior Backend Engineer, Payments and Platform Infrastructure (Remote)' } }), { times: 1 })
@@ -127,7 +132,7 @@ async function start() {
         await page.evaluate(() => postMessage({ type: 'jobs:progress', progress: { running: true, auto: true, sent: 3, goal: 50, working: 3, waiting: 2 } }, location.origin))
         await page.locator('.sending').waitFor()
       }], ['applications', 'jobs/applications'],
-      ['what was sent', 'jobs/applications', async page => { for (const summary of await page.locator('.sent-details summary').all()) await summary.click() }], ['add by hand', 'jobs/applications', page => page.locator('.add-by-hand').click()], ['details', 'jobs/profile'],
+      ['what was sent', 'jobs/applications', async page => { for (const summary of await page.locator('.sent-details summary').all()) await summary.click() }], ['add by hand', 'jobs/applications', page => page.locator('.add-by-hand').click()], ['details', 'jobs/profile'], ['remembered answers', 'jobs/profile', page => page.locator('.learned summary').click()],
     ],
     learning: [
       ['stages', 'learn'], ['LLD', 'learn/stages/low-level-design'], ['lessons', 'learn/lessons'], ['lesson', 'learn/lessons/3'], ['new lesson', 'learn/lessons/23'], ['algorithm', 'learn/algorithms/hashing'], ['cases', 'learn/cases'], ['case', 'learn/cases/5'],

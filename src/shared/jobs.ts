@@ -21,6 +21,8 @@ export interface Facts {
   school: string; degree: string; discipline: string
   /** Tick "I have read the privacy notice" for me */
   privacy: boolean
+  /** Remarks of the check that the person has looked at and wants to keep as they are, see `signature` */
+  confirmed: string[]
 }
 export interface Wishes { regions: Region[]; roles: Role[]; minFit: number; perDay: number; perCompany: number; hideFaang: boolean; hidden: string[]; /** Countries the person does not want, although their region is chosen */ exceptCountries: string[]; /** The extension presses "Submit" itself when nothing in the form is left for the person */ autoSend: boolean }
 export interface Applicant { contacts: Contacts; profile: Profile; facts: Facts; wishes: Wishes; cvName: string; updatedAt: string }
@@ -28,12 +30,14 @@ export interface Applicant { contacts: Contacts; profile: Profile; facts: Facts;
 export interface Vacancy {
   id: number; company: string; title: string; location: string; url: string
   role: VacancyRole; years: number | null; skills: string[]; countries: string[]; remote: boolean
-  /** What closes the door: `no_visa`, `us_person`, `language:German` */
+  /** What closes the door: `no_visa`, `us_person`, `language:German`. `main:Java`: most of the work is done in this language. */
   limits: string[]
+  /** The text promises help with the visa or the move */
+  visaHelp: boolean
   postedAt: string | null
 }
 /** Why a vacancy cannot get a high score, whatever else fits */
-export type FitLimit = 'graduates' | 'title' | 'level' | 'language'
+export type FitLimit = 'graduates' | 'title' | 'level' | 'language' | 'main'
 export interface Fit { score: number; /** What the score consists of */ parts: { role: number; years: number; skills: number }; limit: FitLimit | null; have: string[]; lack: string[]; /** Why it is not suitable at all */ blocked: string | null }
 export interface Match extends Vacancy { fit: Fit }
 export interface Application {
@@ -43,7 +47,26 @@ export interface Application {
   interviewOn: string
   /** Sent by the extension without a look of the person */
   auto: boolean
+  /** Mistakes in what was sent */
+  remarks: Remark[]
 }
+/**
+ * What is wrong with an answer: an empty salary, a contact or a place that is not the person's, a permit against the details,
+ * something the CV does not say, a text in another language, a technology in the title that the CV does not name.
+ */
+export const REMARKS = ['salary', 'contact', 'place', 'permit', 'claim', 'language', 'title'] as const
+/** `index`: which answer it is about, -1 for the whole application. `words`: what exactly. */
+export interface Remark { index: number; code: (typeof REMARKS)[number]; words: string }
+/** Something in the details that would send wrong answers or bring refusals. A permit stops the sending without the person. */
+export type Problem =
+  | { code: 'permit'; home: string | null; citizen: string | null; given: string[] }
+  | { code: 'salary'; zeros: number }
+  | { code: 'notice'; said: string[] }
+  | { code: 'years'; years: number; developer: number; other: number; right: number }
+  | { code: 'skills'; names: string[] }
+/** The same remark is not made again after the person has said that all is right. New facts make a new remark. */
+export const signature = (problem: Problem) => JSON.stringify(problem)
+export const stopsSending = (problem: Problem) => problem.code === 'permit'
 /** What the first page tells about the applications. */
 export interface JobNews {
   /** Vacancies that fit; null before there is a CV */
@@ -60,12 +83,21 @@ export interface JobsState {
   /** How many vacancies were compared and why the others are not shown */
   counts: { all: number; fit: number; below: number; blocked: number; faang: number }
   applications: Application[]
+  problems: Problem[]
+  /** Answers that were typed into a form once and are given again: question -> answer */
+  learned: Record<string, string>
   /** When the vacancies were last collected, and whether it is happening now */
   updatedAt: string | null; refreshing: boolean
 }
 /** A question of an application form as the browser extension reads it. */
 export const FIELD_TYPES = ['text', 'long', 'one', 'many', 'tick'] as const
-export interface FormField { id: string; label: string; type: (typeof FIELD_TYPES)[number]; options: string[]; required: boolean }
+export interface FormField {
+  id: string; label: string; type: (typeof FIELD_TYPES)[number]; options: string[]; required: boolean
+  /** Under which heading it stands, where the label alone does not say it */
+  part?: 'study' | 'work'
+  /** Which one it is among several with the same label and the same kind of options */
+  nth?: number
+}
 
 // ---- Technologies ----
 
@@ -85,14 +117,30 @@ const TECH: [string, RegExp][] = ([
 export const SKILLS = TECH.map(([name]) => name)
 /** The languages somebody writes programs in every day, and the frameworks that stand for one: without any of them the work cannot be done from the first week. */
 const CODE = new Set(['JavaScript', 'TypeScript', 'Python', 'Java', 'Kotlin', 'Swift', 'Objective-C', 'Go', 'Rust', 'C++', 'C#', 'C', 'PHP', 'Ruby', 'Scala', 'Elixir', 'Dart', 'Node.js', 'NestJS', 'React', 'Next.js', 'Vue', 'Angular', 'Svelte', 'React Native', 'Flutter', 'Django', 'Flask', 'FastAPI', 'Spring'])
-export const skillsIn = (text: string) => TECH.filter(([, pattern]) => pattern.test(text)).map(([name]) => name)
+/** The end of an address, as in "example.net/en", is no technology. */
+const ADDRESS = /:\/\/|^www\.|\.(?:com|net|org|io|dev|me|app|uz|kr|ru)\//i, SITES = /github|gitlab|bitbucket/i
+export function skillsIn(text: string): string[] {
+  const plain = text.replace(/[^\s|,;()<>]+/g, word => (ADDRESS.test(word) ? SITES.exec(word)?.[0] ?? ' ' : word))
+  return TECH.filter(([, pattern]) => pattern.test(plain)).map(([name]) => name)
+}
+/** Knowing one of a family is enough to start with the others. */
+const FAMILIES: Record<string, string[]> = {
+  JavaScript: ['JavaScript', 'TypeScript', 'Node.js', 'NestJS', 'React', 'Next.js', 'Vue', 'Angular', 'Svelte', 'React Native'], Python: ['Python', 'Django', 'Flask', 'FastAPI'], Java: ['Java', 'Spring', 'Kotlin'], 'C#': ['C#'], 'C++': ['C++', 'C'],
+  PHP: ['PHP'], Ruby: ['Ruby'], Go: ['Go'], Rust: ['Rust'], Scala: ['Scala'], Swift: ['Swift', 'Objective-C'], Dart: ['Dart', 'Flutter'], Elixir: ['Elixir'],
+}
+/** The language that a vacancy is really about: it is named again and again, the others once. */
+export function mainLanguage(title: string, text: string): string | null {
+  const times = (part: string, names: string[]) => TECH.filter(([name]) => names.includes(name)).reduce((sum, [, pattern]) => sum + [...part.matchAll(new RegExp(pattern.source, `${pattern.flags}g`))].length, 0)
+  const [first, second] = Object.entries(FAMILIES).map(([name, names]) => ({ name, score: times(text, names) + 3 * times(title, names) })).sort((a, b) => b.score - a.score)
+  return first!.score >= 3 && first!.score >= 2 * second!.score ? first!.name : null
+}
 
 // ---- Reading a vacancy ----
 
 /** Goes up with every change of the rules below: the stored vacancies are then read again. */
-export const RULES = 2
+export const RULES = 3
 
-const NOT_A_DEVELOPER = /\b(sales|account|marketing|recruit\w*|customer|support|success|solutions?|field|pre-?sales|partner|mechanical|electrical|civil|structural|manufacturing|hardware|industrial|process|chemical|optical|thermal|propulsion|facilities|technician|product manager|program manager|project manager|designer|counsel|legal|finance|analyst|accountant|writer|intern program|director|head of|vp|vice president|chief|president|manager|management|asic|fpga|rtl|silicon|analog|circuit|packaging|quality engineer|supplier|commissioning|network operations|network engineer|salesforce|sap|abap|servicenow|netsuite|workday|devrel|developer (?:relations|advoca\w+|outreach|evangelis\w+|marketing)|evangelist|consultant|consulting|talent|compliance|trainer|instructor|enablement|curriculum|cpq|pigment|anaplan|guidewire|peoplesoft|playable ads)\b/i
+const NOT_A_DEVELOPER = /\b(sales|account|channel|implementation|rpa|marketing|recruit\w*|customer|support|success|solutions?|field|pre-?sales|partner|mechanical|electrical|civil|structural|manufacturing|hardware|industrial|process|chemical|optical|thermal|propulsion|facilities|technician|product manager|program manager|project manager|designer|counsel|legal|finance|analyst|accountant|writer|intern program|director|head of|vp|vice president|chief|president|manager|management|asic|fpga|rtl|silicon|analog|circuit|packaging|quality engineer|supplier|commissioning|network operations|network engineer|salesforce|sap|abap|servicenow|netsuite|workday|devrel|developer (?:relations|advoca\w+|outreach|evangelis\w+|marketing)|evangelist|consultant|consulting|talent|compliance|trainer|instructor|enablement|curriculum|cpq|pigment|anaplan|guidewire|peoplesoft|playable ads)\b/i
 const ROLE_OF: [VacancyRole, RegExp][] = [
   // A "Full Stack Data Scientist" is a scientist first, a "DevOps Engineer, Frontend" runs servers.
   ['ml', /scientist|data science|researcher/i], ['data', /data analy|analytics engineer/i], ['devops', /dev(?:sec)?ops|site reliability|\bsre\b/i],
@@ -166,6 +214,13 @@ export function limitsIn(text: string): string[] {
   return [...limits]
 }
 
+const HELP = /(?:visas?|work permits?|immigration|relocation)\b[^.\n]{0,50}\b(?:sponsor\w*|support\w*|assist\w*|help|packages?|provided|covered|offered|available)\b|\b(?:offer|provide|sponsor|support|cover|help\w* with|assist\w* with)\w*\b[^.\n]{0,40}\b(?:visas?|work permits?|relocation)\b/gi
+/** The company says that it helps with the visa or the move. "We do not offer visa support" is no help. */
+export const helpsWithVisa = (raw: string) => { const text = raw.replace(/\bU\.S\.(?:A\.)?/g, 'US'); return [...text.matchAll(HELP)].some(match => {
+  const sentence = text.slice(Math.max(text.lastIndexOf('.', match.index), text.lastIndexOf('\n', match.index)) + 1, match.index + match[0].length + 30)
+  return !/\b(?:no|not|unable|cannot|can't|don't|doesn't|won't|isn't|without|unfortunately|require|need|must)\b/i.test(sentence)
+}) }
+
 /** Descriptions arrive as HTML, sometimes escaped twice. */
 export function plainText(html: string): string {
   const decode = (text: string) => text.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (all, decimal: string, hex: string, name: string) => {
@@ -178,8 +233,8 @@ export function plainText(html: string): string {
 }
 /** Everything the matching needs, read once when the vacancy arrives. */
 export function describeVacancy(title: string, location: string, text: string, remote = false) {
-  const role = roleOf(title)
-  return role && { role, years: yearsIn(title, text), skills: skillsIn(`${title}\n${text}`), countries: countriesIn(location), remote: remote || /remote|anywhere|worldwide/i.test(location), limits: limitsIn(text) }
+  const role = roleOf(title), main = mainLanguage(title, text), limits = limitsIn(text)
+  return role && { role, years: yearsIn(title, text), skills: skillsIn(`${title}\n${text}`), countries: countriesIn(location), remote: remote || /remote|anywhere|worldwide/i.test(location), limits: main ? [...limits, `main:${main}`] : limits, visa_help: !limits.includes('no_visa') && helpsWithVisa(text) }
 }
 
 // ---- Comparing ----
@@ -203,7 +258,7 @@ export const YEARS_POINTS = [[0, POINTS.years], [0.5, 27], [1, 21], [2, 12], [3,
 export const YEARS_UNKNOWN = 24
 /** Nobody knows everything on a long list, so this part of it counts as all. */
 export const SKILLS_ENOUGH = 0.66
-export const LIMITS: Record<FitLimit, number> = { graduates: 50, title: 60, level: 65, language: 65 }
+export const LIMITS: Record<FitLimit, number> = { graduates: 50, title: 60, level: 65, language: 65, main: 65 }
 export function fitOf(profile: Profile, facts: Pick<Facts, 'authorizedIn'>, vacancy: Pick<Vacancy, 'title' | 'role' | 'years' | 'skills' | 'countries' | 'limits'>): Fit {
   const has = (skill: string) => profile.skills.includes(skill)
   const have = vacancy.skills.filter(has), lack = vacancy.skills.filter(skill => !has(skill) && !SOFT.has(skill)), asked = have.length + lack.length
@@ -221,7 +276,8 @@ export function fitOf(profile: Profile, facts: Pick<Facts, 'authorizedIn'>, vaca
   // Some things are not made up for by all the others: a much higher level, a programme for graduates, the technology in the title, not one common programming language.
   const named = score > 60 ? skillsIn(vacancy.title).filter(skill => !SOFT.has(skill)) : []
   const code = vacancy.skills.filter(skill => CODE.has(skill))
-  const limit: FitLimit | null = vacancy.years === -1 && profile.years >= 2 ? 'graduates' : named.length && !named.some(has) ? 'title' : missing > 2 ? 'level' : code.length && !code.some(has) ? 'language' : null
+  const main = vacancy.limits.find(limit => limit.startsWith('main:'))?.slice(5)
+  const limit: FitLimit | null = vacancy.years === -1 && profile.years >= 2 ? 'graduates' : named.length && !named.some(has) ? 'title' : missing > 2 ? 'level' : code.length && !code.some(has) ? 'language' : main && !(FAMILIES[main] ?? [main]).some(has) ? 'main' : null
   return { score: limit ? Math.min(score, LIMITS[limit]) : score, parts: { role, years, skills: known }, limit, have, lack, blocked }
 }
 
@@ -260,7 +316,7 @@ export function matchAll(applicant: Pick<Applicant, 'profile' | 'facts' | 'wishe
   }
   // Where an answer is most likely comes first: a good fit, a fresh advertisement, the country where the person lives or needs no visa.
   const home = new Set([...facts.authorizedIn ?? [], ...countriesIn(applicant.contacts?.country ?? '')])
-  const rank = new Map(suitable.map(match => [match.id, match.fit.score - agePenalty(match.postedAt, now) + (match.countries.some(code => home.has(code)) ? 15 : match.countries.length ? 0 : 6)]))
+  const rank = new Map(suitable.map(match => [match.id, match.fit.score - agePenalty(match.postedAt, now) + (match.countries.some(code => home.has(code)) ? 15 : match.visaHelp ? 10 : match.countries.length ? 0 : 6)]))
   const inOrder = (list: Match[]) => list.sort((a, b) => rank.get(b.id)! - rank.get(a.id)! || (b.postedAt ?? '').localeCompare(a.postedAt ?? '') || a.id - b.id)
   inOrder(suitable)
   const seen = new Set<string>()
@@ -287,13 +343,18 @@ const HEADING = /^(?:[\W\d_]*)(curriculum vitae|resume|résumé|cv|profile|summa
 const link = (text: string, site: string) => new RegExp(`(?:https?://)?(?:[a-z]{2,3}\\.)?${site}/[\\w%./-]+`, 'i').exec(text)?.[0].replace(/^(?!https?:)/, 'https://').replace(/[.,/]+$/, '') ?? ''
 /** Two to four words; initials may stand together, as in "J.R. Smith". A word like "Node.js" is no name. */
 const FULL_NAME = (word => new RegExp(`^${word}(?:\\s+${word}){1,3}$`, 'u'))("(?:(?:\\p{L}\\.){1,3}(?:\\p{Lu}[\\p{L}'’-]*)?|\\p{L}[\\p{L}'’-]*\\.?)")
+const COUNTRY_WORDS = new Set([...Object.values(COUNTRY_NAMES), 'Korea', 'Republic of Korea', 'USA', 'US', 'UK', 'UAE', 'Turkey'].map(name => name.toLowerCase()).filter(name => !['singapore', 'hong kong'].includes(name)))
+/** "South Korea" is no answer to the question about the city. */
+export const isCountry = (place: string) => COUNTRY_WORDS.has(place.trim().toLowerCase())
 export function contactsIn(text: string): Contacts {
   const lines = text.split('\n').map(line => line.trim()).filter(Boolean)
   const named = lines.slice(0, 8).map(line => line.split(/\s[|•·–—-]\s|\t|,|\s{3,}/)[0]!.trim()).find(line => !HEADING.test(line) && FULL_NAME.test(line) && !/engineer|developer|разработчик|programmer|university/i.test(line)) ?? ''
   const words = named.split(/\s+/).filter(Boolean).map(word => (word === word.toUpperCase() && /^[\p{Lu}'’.-]{3,}$/u.test(word) ? word[0] + word.slice(1).toLowerCase() : word))
   const place = lines.slice(0, 12).find(line => countriesIn(line).length && line.length < 160) ?? ''
   const [code] = countriesIn(place)
-  const city = code ? /([\p{L} -]{3,30}),\s*[\p{L} .]{2,30}$/u.exec(place.split(/\s[|•·]\s/).find(part => countriesIn(part).length) ?? '')?.[1]?.trim() ?? '' : ''
+  // "Suwon, South Korea" and also "South Korea, Suwon"
+  const [, before = '', after = ''] = (code && /([\p{L} -]{3,30}),\s*([\p{L} .-]{2,30})$/u.exec(place.split(/\s[|•·]\s/).find(part => countriesIn(part).length) ?? '')) || []
+  const city = (isCountry(before) ? after : before).trim()
   return {
     firstName: words[0] ?? '', lastName: words.slice(1).join(' '), email: text.match(EMAIL)?.[0] ?? '', phone: text.match(PHONE)?.[0].trim() ?? '', city, country: code ? COUNTRY_NAMES[code]! : '',
     linkedin: link(text, 'linkedin\\.com/in'), github: link(text, 'github\\.com').split('/').slice(0, 4).join('/'), website: '',
@@ -305,15 +366,21 @@ const POINT = `(?:(?:(${MONTHS.join('|')})[\\p{L}]{0,12}\\.?,?\\s+)?((?:19|20)\\
 const RANGE = new RegExp(`${POINT}월?\\s*(?:-|–|—|~|to|по|until)\\s*(?:${POINT}|(present|current|now|today|ongoing|настоящее время|н\\.\\s?в|сейчас|현재|재직))`, 'giu')
 // \b and \w know only Latin letters, so the end of a word is written out.
 const SECTION = /^[^\p{L}\p{N}]*(work|professional|employment|career|(?:профессиональный |трудовой )?опыт|경력(?:\s?사항)?|education|образование|학력(?:\s?사항)?|(?:technical |key |core )?skills|(?:ключевые |профессиональные |технические )?навыки|(?:보유\s?)?기술(?:\s?스택)?|projects?|проекты|프로젝트|certificat\p{L}*|сертификаты|자격증|courses?|курсы|languages|языки|언어|awards|publications|volunteer\p{L}*|training)(?![\p{L}\p{N}])/iu
-/** Months of paid work: study, courses and projects do not count, overlapping jobs count once. */
-export function monthsOfWork(text: string, now = new Date()): number {
-  const worked = new Set<number>()
+/** Work that a company does not count as writing software */
+const OTHER_WORK = /administrator|\badmin\b|support|help ?desk|technician|teacher|tutor|lecturer|manager|sales|marketing|operator|accountant|translator|assistant|администратор|поддержк|менеджер|преподаватель|учитель|оператор|관리자|강사|영업/i
+const WORK_LINE = /engineer|developer|programmer|разработчик|программист|инженер|개발|엔지니어/i
+/** Months of paid work: study, courses and projects do not count, overlapping jobs count once. `other`: months that were not spent as a developer. */
+export function workIn(text: string, now = new Date()): { developer: number; other: number } {
+  const worked = new Set<number>(), elsewhere = new Set<number>()
   let studying = false
   const lines = text.split('\n')
   lines.forEach((line, index) => {
     const heading = line.trim().length < 45 ? SECTION.exec(line)?.[1]?.toLowerCase() : undefined
     if (heading && !/\d{4}/.test(line)) studying = !/work|professional|employment|career|опыт|경력/.test(heading)
     if (studying || /universit|college|bachelor|master|degree|institut|school|университет|대학/i.test(`${line} ${lines[index + 1] ?? ''}`)) return
+    // The position stands in the line with the dates or next to it.
+    const about = OTHER_WORK.test(line) || WORK_LINE.test(line) ? line : `${lines[index - 1] ?? ''} ${lines[index + 1] ?? ''}`
+    const months = OTHER_WORK.test(about) && !WORK_LINE.test(about) ? elsewhere : worked
     for (const match of line.matchAll(RANGE)) {
       const point = (at: number) => {
         const year = Number(match[at + 1] ?? match[at + 4])
@@ -323,15 +390,33 @@ export function monthsOfWork(text: string, now = new Date()): number {
       }
       const from = point(1), today = now.getFullYear() * 12 + now.getMonth()
       const to = Math.min(match[11] ? today : point(6), today)
-      for (let month = from; month < Math.max(to, from + 1) && month - from < 600; month++) worked.add(month)
+      for (let month = from; month < Math.max(to, from + 1) && month - from < 600; month++) months.add(month)
     }
   })
-  return worked.size
+  return { developer: worked.size, other: [...elsewhere].filter(month => !worked.has(month)).length }
 }
+/** From when to when somebody studied there, as the CV says it: ["2023-09", "2024-02"]. */
+export function studyIn(text: string, school: string): [string, string] | null {
+  if (!school.trim()) return null
+  const lines = text.split('\n'), name = school.trim().toLowerCase()
+  for (const [index, line] of lines.entries()) if (line.toLowerCase().includes(name)) {
+    const match = [line, lines[index + 1] ?? '', lines[index - 1] ?? ''].map(part => [...part.matchAll(RANGE)][0]).find(Boolean)
+    if (!match) continue
+    const point = (at: number) => {
+      const month = match[at] ? MONTHS.findIndex(names => new RegExp(`^(?:${names})`, 'i').test(match[at]!)) + 1 : Number(match[at + 2] ?? match[at + 3] ?? 0)
+      const year = match[at + 1] ?? match[at + 4]
+      return year ? `${year}${month ? `-${String(month).padStart(2, '0')}` : ''}` : ''
+    }
+    return [point(1), match[11] ? '' : point(6)]
+  }
+  return null
+}
+/** Years as a recruiter counts them: work next to programming counts half. */
+export const countedYears = ({ developer, other }: { developer: number; other: number }) => Math.round((developer + other / 2) / 6) / 2
 export function profileIn(text: string, now = new Date()): Profile {
   const skills = skillsIn(text)
   const stated = [...text.matchAll(/(\d{1,2}(?:[.,]\d)?)\s*\+?\s*(?:years?|лет|года?|년)(?=[^.\n]{0,40}(?:experience|опыт|경력|develop|engineer))/gi)].map(match => Number(match[1]!.replace(',', '.')))
-  const years = Math.min(40, Math.max(Math.round(monthsOfWork(text, now) / 6) / 2, ...stated, 0))
+  const years = Math.min(40, Math.max(countedYears(workIn(text, now)), ...stated, 0))
   const has = (...names: string[]) => names.filter(name => skills.includes(name)).length
   // What the person calls themselves comes first; the technologies decide when the CV does not say it.
   const told = ROLES.filter(role => ROLE_OF.some(([name, pattern]) => name === role && pattern.test(text.split('\n').filter(line => line.length < 90 && /engineer|developer|разработчик|개발/i.test(line)).join('\n'))))
@@ -366,7 +451,7 @@ export function withoutContacts(text: string, contacts: Contacts): string {
   const wordsOf = (name: string) => name.trim().split(/\s+/)
   // Everything the person has confirmed is taken out whole. Only the guesses from the text are limited.
   const guessed = namesIn(text).flatMap(name => spellings(wordsOf(name).slice(0, 5))).slice(0, 100)
-  const own = [...spellings(wordsOf(`${contacts.firstName} ${contacts.lastName}`)), ...guessed, contacts.email, contacts.phone, contacts.linkedin, contacts.github, contacts.website, contacts.city]
+  const own = [...spellings(wordsOf(`${contacts.firstName} ${contacts.lastName}`)), ...guessed, contacts.email, contacts.phone, contacts.linkedin, contacts.github, contacts.website, isCountry(contacts.city) ? '' : contacts.city]
     .map(part => part.trim()).filter(part => part.length > 1).sort((a, b) => b.length - a.length)
   let clean = withoutHead(text).replace(EMAIL, '[email]').replace(PHONE, '[phone]').replace(/(?:https?:\/\/|www\.)\S+|\b(?:[a-z]{2,3}\.)?(?:linkedin|github|gitlab|t|facebook|instagram)\.(?:com|me)\/\S+/gi, '[link]')
   const patterns = [...new Set(own)].map(part => {
@@ -382,12 +467,14 @@ export function withoutContacts(text: string, contacts: Contacts): string {
 }
 
 export const EMPTY_CONTACTS: Contacts = { firstName: '', lastName: '', email: '', phone: '', city: '', country: '', linkedin: '', github: '', website: '' }
-export const EMPTY_FACTS: Facts = { authorizedIn: null, visa: '', salary: '', startDate: '', relocate: '', company: '', title: '', since: '', school: '', degree: '', discipline: '', privacy: false }
+export const EMPTY_FACTS: Facts = { authorizedIn: null, visa: '', salary: '', startDate: '', relocate: '', company: '', title: '', since: '', school: '', degree: '', discipline: '', privacy: false, confirmed: [] }
 export const DEFAULT_WISHES: Wishes = { regions: ['korea', 'asia', 'europe', 'anywhere'], roles: [], minFit: 70, perDay: 50, perCompany: 3, hideFaang: true, hidden: [], exceptCountries: [], autoSend: false }
 /** The newest version of the browser extension; the same number stands in extension/manifest.json. */
-export const EXTENSION = '1.3.0'
+export const EXTENSION = '1.4.0'
 /** Older ones no longer understand the site. Everything between the two still works. */
 export const OLDEST_EXTENSION = '1.2.1'
+/** From this version on every form is checked once more, by rules and not by an AI, before it is sent without the person. */
+export const CHECKS_FROM = '1.4.0'
 export const isOlder = (version: string, than: string) => version.localeCompare(than, 'en', { numeric: true }) < 0
 /** What has to be known before the first form is opened. */
-export const missingFacts = ({ contacts, facts }: Pick<Applicant, 'contacts' | 'facts'>) => [...(['firstName', 'lastName', 'email', 'phone', 'city', 'country'] as const).filter(field => !contacts[field].trim()), ...(facts.authorizedIn === null ? ['authorizedIn' as const] : [])]
+export const missingFacts = ({ contacts, facts }: Pick<Applicant, 'contacts' | 'facts'>) => [...(['firstName', 'lastName', 'email', 'phone', 'city', 'country'] as const).filter(field => !contacts[field].trim() || (field === 'city' && isCountry(contacts.city))), ...(facts.authorizedIn === null ? ['authorizedIn' as const] : [])]

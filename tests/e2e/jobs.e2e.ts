@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test'
 import { JobStore } from '../../src/server/jobs/store.ts'
 import { CV, fakeBoards, THREE_BOARDS } from '../jobs.ts'
 import { openPage, settled, startSite, type Site } from './site.ts'
-import { EXTENSION } from '../../src/shared/jobs.ts'
+import { EXTENSION, type JobsState } from '../../src/shared/jobs.ts'
 
 let site: Site
 before(async () => {
@@ -248,5 +248,43 @@ test('the CV can be replaced and deleted, the applications stay', async () => {
   await settled(page)
   await page.reload()
   assert.equal(await page.locator('.rows.jobs li').getByRole('combobox').inputValue(), 'reply')
+  await context.close()
+})
+
+test('the check of the details: one click corrects them, a mistake that went out is marked, remembered answers can be changed', async () => {
+  const { page, context, complaints } = await open('checkup')
+  const call = <Result,>(method: string, path: string, body?: object) => page.evaluate(async ([method, path, body]) => (await fetch(path as string, { method: method as string, headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })).json(), [method, path, body] as const) as Promise<Result>
+  const { matches, applicant } = await call<JobsState>('GET', '/api/jobs')
+  await call('POST', `/api/jobs/vacancies/${matches[0]!.id}/sent`, { answers: [{ question: 'Name', answer: 'Aziz Karimov' }, { question: 'Expected salary', answer: '0' }], typed: [{ question: 'What is your nationality?', answer: 'Uzbek' }] })
+  await call('PUT', '/api/jobs/applicant', { profile: { ...applicant!.profile, skills: [...applicant!.profile.skills, 'C#'] }, facts: { ...applicant!.facts, authorizedIn: ['AE'], startDate: '1 month' } })
+  await page.reload()
+  const box = page.locator('.checkup')
+  await box.locator('li').nth(2).waitFor()
+  assert.match(await box.innerText(), /В анкете отмечено: United Arab Emirates[\s\S]*«0» ушёл в анкетах: 1/)
+  assert.match(await page.locator('.auto-apply, .ready').first().innerText(), /Отправка без тебя|Автоматическая подача/)
+  // Act: the skill goes, the salary is written, the country is confirmed.
+  await box.locator('li', { hasText: 'C#' }).getByRole('button', { name: 'Убрать' }).click()
+  await box.locator('li', { hasText: 'C#' }).waitFor({ state: 'detached' })
+  await box.getByLabel('Ожидаемая зарплата').fill('Negotiable')
+  await box.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await box.getByLabel('Ожидаемая зарплата').waitFor({ state: 'detached' })
+  await box.getByRole('button', { name: 'Всё верно, так и оставить' }).click()
+  await box.waitFor({ state: 'detached' })
+  const after = (await call<JobsState>('GET', '/api/jobs'))
+  assert.deepEqual([after.problems, after.applicant!.facts.salary, after.applicant!.profile.skills.includes('C#')], [[], 'Negotiable', false])
+
+  await page.locator('.job-tabs a', { hasText: 'Мои заявки' }).click()
+  await page.getByRole('button', { name: 'С ошибкой 1' }).click()
+  assert.match(await page.locator('.remarks').innerText(), /В поле зарплаты ушло: 0/)
+
+  await page.locator('.job-tabs a', { hasText: 'Моя анкета' }).click()
+  await page.locator('.learned summary').click()
+  const answer = page.locator('.learned input')
+  await answer.fill('Uzbekistan')
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/jobs/learned')), answer.press('Tab')])
+  assert.deepEqual(Object.values((await call<JobsState>('GET', '/api/jobs')).learned), ['Uzbekistan'])
+  await page.locator('.learned .icon-only').click()
+  await page.locator('.learned').waitFor({ state: 'detached' })
+  assert.deepEqual(complaints, [])
   await context.close()
 })

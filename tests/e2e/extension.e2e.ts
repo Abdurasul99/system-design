@@ -22,6 +22,8 @@ function findChromium() {
 const executablePath = findChromium()
 const skip = executablePath ? false : 'the browser of Playwright is not installed'
 
+/** What the page of the company does on its own after the form has been filled in. */
+let meddling = ''
 let site: Site, companies: Server, context: BrowserContext, folder: string, page: Page
 const api = async <Result>(method: string, address: string, data?: unknown) => await (await context.request.fetch(`${site.url}api/jobs${address}`, { method, headers: { 'content-type': 'application/json' }, ...(data ? { data } : {}) })).json() as Result
 const formOf = async (host: string) => {
@@ -38,7 +40,7 @@ before(async () => {
   cpSync('extension', copy, { recursive: true })
   const patch = (name: string, from: string, to: string) => { const file = path.join(copy, name), old = readFileSync(file, 'utf8'); assert.ok(old.includes(from)); writeFileSync(file, old.replaceAll(from, to)) }
   // The forms come from this computer, which has no certificate for the names of the companies.
-  companies = createServer((request, response) => { const body = formAt(request.headers.host!, request.url!); response.writeHead(body ? 200 : 404, { 'content-type': 'text/html' }).end(body ?? '') })
+  companies = createServer((request, response) => { const body = formAt(request.headers.host!, request.url!); response.writeHead(body ? 200 : 404, { 'content-type': 'text/html' }).end((body ?? '') + (meddling && `<script>${meddling}</script>`)) })
   await new Promise<void>(resolve => companies.listen(0, '127.0.0.1', resolve))
   patch('manifest.json', 'https://applydesk.uz/*', 'http://localhost/*')
   patch('manifest.json', 'https://', 'http://')
@@ -198,6 +200,41 @@ test('sending without the person: a complete form goes out, forms with a questio
   await greenhouse.getByRole('button', { name: 'Submit application' }).click()
   await closed
   assert.deepEqual((await applications()).map(entry => [entry.company, entry.auto]), [['GitLab', false], ['Octopus Energy', true]])
+})
+
+test('sending without the person: what the page of the company writes over is corrected, a stubborn mistake waits', { skip }, async () => {
+  // The company reads the file itself and puts half of the name and another address into the form, once.
+  meddling = "document.querySelector('[type=file]')?.addEventListener('change', () => setTimeout(() => { if (document.querySelector('.location-input')) { document.querySelector('[name=name]').value = 'Aziz'; document.querySelector('[name=email]').value = 'other@example.com' } }, 900))"
+  await automatic()
+  await page.locator('.band .primary.large').click()
+  const lever = await formOf('lever')
+  await lever.waitForEvent('close')
+  assert.deepEqual((await applications()).map(entry => entry.answers.slice(0, 2).map(pair => pair.answer)), [['Aziz Karimov', 'aziz.karimov@example.com']])
+
+  // It does so again and again: the form is not sent, and the reason stands on it.
+  meddling = "setInterval(() => { const mail = document.querySelector('.location-input') && document.querySelector('[name=email]'); if (mail?.value) mail.value = 'other@example.com' }, 50)"
+  await automatic()
+  await page.locator('.band .primary.large').click()
+  const stubborn = await formOf('lever')
+  await panel(stubborn).filter({ hasText: 'Please correct: this contact is not the one in your details (other@example.com)' }).waitFor()
+  assert.ok((await stubborn.locator('.job-helper-open').allInnerTexts()).some(text => text.startsWith('Email')))
+  await stubborn.waitForTimeout(4500)
+  assert.deepEqual(await applications(), [])
+  meddling = ''
+})
+
+test('sending without the person: paused while the details contradict each other', { skip }, async () => {
+  await automatic()
+  const { facts } = (await api<JobsState>('GET', '')).applicant!
+  await api('PUT', '/applicant', { facts: { ...facts, company: 'Example Mobility', authorizedIn: ['AE'] } })
+  await page.reload()
+  await page.locator('.auto-apply, .band', { hasText: 'Sending without you is paused' }).first().waitFor()
+  await page.locator('.band .primary.large').click()
+  const lever = await formOf('lever')
+  await panel(lever).filter({ hasText: /check|press Submit/i }).waitFor()
+  await lever.waitForTimeout(4500)
+  assert.deepEqual(await applications(), [])
+  await api('PUT', '/applicant', { facts })
 })
 
 test('sending without the person: "Stop" on the form and on the site', { skip }, async () => {

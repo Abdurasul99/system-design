@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Accounts } from '../../src/server/auth.ts'
 import { JobStore } from '../../src/server/jobs/store.ts'
-import type { Applicant, Application, JobNews, JobsState } from '../../src/shared/jobs.ts'
+import { signature, type Applicant, type Application, type JobNews, type JobsState, type Remark } from '../../src/shared/jobs.ts'
 import { setup, text } from '../helpers.ts'
 import { base64, CV, fakeBoards, published, THREE_BOARDS } from '../jobs.ts'
 
@@ -278,11 +278,13 @@ test('sending without the person: off until it is turned on, and no other settin
   const { json, state } = await ready(t)
   const id = state.matches[0]!.id
   assert.equal(state.applicant!.wishes.autoSend, false)
-  const next = () => json<{ autoSend: boolean }>('GET', '/api/jobs/next?count=1')
+  const next = (version = '&v=1.4.0') => json<{ autoSend: boolean }>('GET', `/api/jobs/next?count=1${version}`)
   assert.equal((await next()).autoSend, false)
   // Both are saved at the same moment from two pages that do not know of each other.
   await Promise.all([json('PUT', '/api/jobs/applicant', { wishes: { autoSend: true } }), json('PUT', '/api/jobs/applicant', { wishes: { minFit: 80 } })])
   assert.equal((await next()).autoSend, true)
+  // An older extension does not have its forms checked, so it only fills them in.
+  assert.deepEqual([(await next('')).autoSend, (await next('&v=1.3.0')).autoSend, (await next('&v=1.10.0')).autoSend], [false, false, true])
   const { wishes } = (await json<JobsState>('GET', '/api/jobs')).applicant!
   assert.deepEqual([wishes.minFit, wishes.autoSend, wishes.hideFaang], [80, true, true])
   assert.equal((await json<Application>('POST', `/api/jobs/vacancies/${id}/sent`, { answers: [{ question: 'Name', answer: 'Aziz' }], auto: true })).auto, true)
@@ -294,6 +296,58 @@ test('answers: a short fact that the AI took from the CV is marked, a letter is 
   const reply = await json<{ answers: Record<string, string[]>; guessed: string[] }>('POST', `/api/jobs/vacancies/${state.matches[0]!.id}/answers`, { fields: [field('mail', 'Email', 'text'), field('years', 'Years of experience with Node.js', 'text'), field('why', 'Why us?', 'long'), field('other', 'Something the CV does not say', 'text')] })
   assert.deepEqual(reply.guessed, ['years'])
   assert.deepEqual(Object.keys(reply.answers).sort(), ['mail', 'why', 'years'])
+})
+
+test('the check: a form is compared with the CV, and contradictions in the details stop the sending without the person', async t => {
+  const { call, json, state } = await ready(t), { id } = state.matches[0]!
+  const check = (question: string, answer: string) => json<{ remarks: Remark[] }>('POST', `/api/jobs/vacancies/${id}/check`, { answers: [{ question: 'Name', answer: 'Aziz Karimov' }, { question, answer }] })
+  assert.deepEqual((await check('Email', 'aziz.karimov@example.com')).remarks, [])
+  assert.deepEqual((await check('Email', 'other@example.com')).remarks, [{ index: 1, code: 'contact', words: 'other@example.com' }])
+  assert.deepEqual((await check('Why us?', 'I have led Kubernetes migrations for nine years and would like to continue this at your company.')).remarks.map(({ code, words }) => [code, words]), [['claim', 'nine years, Kubernetes']])
+  assert.equal((await call('POST', '/api/jobs/vacancies/999999/check', { answers: [] })).status, 404)
+
+  // Only another country is named as open, although the person works in Korea.
+  const change = (facts: object) => json<JobsState>('PUT', '/api/jobs/applicant', { facts: { ...state.applicant!.facts, company: 'Example Mobility', ...facts }, wishes: { autoSend: true } })
+  const next = () => json<{ autoSend: boolean }>('GET', '/api/jobs/next?count=1&v=1.4.0')
+  const wrong = await change({ authorizedIn: ['AE'] }), permit = wrong.problems.find(problem => problem.code === 'permit')!
+  assert.deepEqual([permit, (await next()).autoSend], [{ code: 'permit', home: 'KR', citizen: null, given: ['AE'] }, false])
+  const kept = await change({ authorizedIn: ['AE'], confirmed: [signature(permit)] })
+  assert.deepEqual([kept.problems.some(problem => problem.code === 'permit'), (await next()).autoSend], [false, true])
+})
+
+test('a mistake that went out is shown on its application', async t => {
+  const { json, state } = await ready(t)
+  await json('POST', `/api/jobs/vacancies/${state.matches[0]!.id}/sent`, { answers: [{ question: 'Name', answer: 'Aziz Karimov' }, { question: 'Expected salary', answer: '0' }] })
+  await json('POST', `/api/jobs/vacancies/${state.matches[1]!.id}/sent`, { answers: [{ question: 'Name', answer: 'Aziz Karimov' }] })
+  const { applications, problems, learned } = await json<JobsState>('GET', '/api/jobs')
+  assert.deepEqual(applications.map(entry => entry.remarks).sort((a, b) => a.length - b.length), [[], [{ index: 1, code: 'salary', words: '0' }]])
+  assert.deepEqual([problems.find(problem => problem.code === 'salary'), learned], [{ code: 'salary', zeros: 1 }, {}])
+})
+
+test('remembered answers can be corrected and forgotten', async t => {
+  const { call, json, state } = await ready(t)
+  await json('POST', `/api/jobs/vacancies/${state.matches[0]!.id}/sent`, { answers: [], typed: [{ question: 'What is your nationality?', answer: 'Uzbek' }, { question: 'Do you have a driving licence?', answer: 'No' }, { question: 'Expected salary', answer: '0' }] })
+  const { learned } = await json<JobsState>('GET', '/api/jobs'), [first, second] = Object.keys(learned).sort() as [string, string]
+  assert.deepEqual(Object.values(learned).sort(), ['No', 'Uzbek'])
+  assert.deepEqual((await json<JobsState>('PUT', '/api/jobs/learned', { question: first, answer: ' Yes ' })).learned, { ...learned, [first]: 'Yes' })
+  assert.deepEqual((await json<JobsState>('PUT', '/api/jobs/learned', { question: first, answer: null })).learned, { [second]: learned[second] })
+  assert.equal((await call('PUT', '/api/jobs/learned', { question: first, answer: 'x' })).status, 404)
+  assert.equal((await call('PUT', '/api/jobs/learned', { question: second, answer: '' })).status, 400)
+})
+
+test('a text of the AI that claims more than the CV: a second attempt, then the person decides', async t => {
+  const letter = (words: string) => text(JSON.stringify({ answers: [{ n: 0, answer: [words] }] })), fields = [{ id: 'why', label: 'Why us?', type: 'long', options: [], required: true }]
+  const good = 'I build Node.js services with PostgreSQL at Example Mobility.', bad = 'I ran Kubernetes for 12 years.'
+  const { json, state } = await ready(t, [letter(bad), letter(good), letter(bad), letter(bad)])
+  const ask = () => json<{ answers: Record<string, string[]>; guessed: string[] }>('POST', `/api/jobs/vacancies/${state.matches[0]!.id}/answers`, { fields })
+  assert.deepEqual(await ask().then(({ answers, guessed }) => [answers.why, guessed]), [[good], []])
+  assert.deepEqual(await ask().then(({ answers, guessed }) => [answers.why, guessed]), [[bad], ['why']])
+})
+
+test('a city that was read as the name of the country is read again', async t => {
+  const { json, db } = await ready(t)
+  await db.query("UPDATE applicants SET contacts = jsonb_set(contacts, '{city}', '\"South Korea\"')")
+  assert.equal((await json<JobsState>('GET', '/api/jobs')).applicant!.contacts.city, 'Seoul')
 })
 
 test('a hidden company never gets the CV, not even by its direct address', async t => {

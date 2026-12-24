@@ -1,10 +1,11 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import { APPLICATION_STATUSES, contactsIn, DEFAULT_WISHES, EMPTY_FACTS, FIELD_TYPES, fitOf, isHidden, isNamed, missingFacts, profileIn, REGIONS, ROLES, SKILLS } from '../../shared/jobs.ts'
+import { APPLICATION_STATUSES, CHECKS_FROM, contactsIn, DEFAULT_WISHES, EMPTY_FACTS, FIELD_TYPES, fitOf, isHidden, isNamed, isOlder, missingFacts, profileIn, REGIONS, ROLES, SKILLS, stopsSending } from '../../shared/jobs.ts'
 import type { Account } from '../../shared/types.ts'
 import type { Ai } from '../ai/client.ts'
 import { answerForm, factsIn, toLearn } from './answers.ts'
 import { CV_LIMIT_BYTES, kindOf, MIME, readCv } from './cv.ts'
+import { reviewAnswers } from './review.ts'
 import type { JobStore } from './store.ts'
 
 const short = z.string().trim().max(200)
@@ -14,7 +15,7 @@ const about = z.object({
   profile: z.object({ roles: z.array(z.enum(ROLES)).min(1).max(ROLES.length), skills: z.array(z.string().refine(name => SKILLS.includes(name))).max(SKILLS.length), years: z.number().min(0).max(40), languages: z.array(short).max(20) }),
   facts: z.object({
     authorizedIn: z.array(z.string().regex(/^[A-Z]{2}$/)).max(60).nullable(), visa: short, salary: short, startDate: short, relocate: z.enum(['', 'yes', 'no']),
-    company: short, title: short, since: z.string().regex(/^(\d{4}-\d{2})?$/), school: short, degree: short, discipline: short, privacy: z.boolean(),
+    company: short, title: short, since: z.string().regex(/^(\d{4}-\d{2})?$/), school: short, degree: short, discipline: short, privacy: z.boolean(), confirmed: z.array(z.string().max(2000)).max(40).default([]),
   }),
   wishes: z.object({ regions: z.array(z.enum(REGIONS)).max(REGIONS.length), roles: z.array(z.enum(ROLES)).max(ROLES.length), minFit: z.number().int().min(40).max(100), perDay: z.number().int().min(1).max(200), perCompany: z.number().int().min(1).max(20), hideFaang: z.boolean(), hidden: z.array(short).max(300), exceptCountries: z.array(z.string().regex(/^[A-Z]{2}$/)).max(60), autoSend: z.boolean() }).partial(),
 })
@@ -81,10 +82,15 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
     return saved ? c.json(await jobs.overview(c.var.account.id)) : c.json({ error: 'no_cv' }, 409)
   })
 
+  app.put('/api/jobs/learned', async c => {
+    const { question, answer } = z.object({ question: z.string().min(1).max(300), answer: z.string().trim().min(1).max(200).nullable() }).parse(await c.req.json())
+    return await jobs.relearn(c.var.account.id, question, answer) ? c.json(await jobs.overview(c.var.account.id)) : c.json({ error: 'not_found' }, 404)
+  })
+
   // ---- For the browser extension ----
   app.get('/api/jobs/next', async c => {
-    const query = z.object({ count: z.coerce.number().int().min(1).max(10).default(3), skip: z.string().regex(/^[\d,]*$/).max(4000).default(''), since: z.iso.datetime().optional(), only: z.coerce.number().int().positive().optional() }).parse(c.req.query())
-    const { applicant, matches, applications } = await jobs.overview(c.var.account.id)
+    const query = z.object({ count: z.coerce.number().int().min(1).max(10).default(3), skip: z.string().regex(/^[\d,]*$/).max(4000).default(''), since: z.iso.datetime().optional(), only: z.coerce.number().int().positive().optional(), v: z.string().regex(/^\d+(\.\d+){1,3}$/).default('0.0') }).parse(c.req.query())
+    const { applicant, matches, applications, problems } = await jobs.overview(c.var.account.id)
     if (!applicant) return c.json({ error: 'no_cv' }, 409)
     if (missingFacts(applicant).length) return c.json({ error: 'no_facts' }, 409)
     const open = new Set(query.skip.split(',').filter(Boolean).map(Number))
@@ -92,7 +98,9 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
     const forms = await Promise.all(next.map(match => jobs.vacancy(match.id)))
     return c.json({
       vacancies: forms.flatMap(form => (form ? [{ id: form.id, company: form.company, title: form.title, formUrl: form.formUrl }] : [])),
-      sent: applications.filter(entry => entry.status !== 'skipped' && (!query.since || entry.appliedAt >= query.since)).length, perDay: applicant.wishes.perDay, autoSend: applicant.wishes.autoSend,
+      sent: applications.filter(entry => entry.status !== 'skipped' && (!query.since || entry.appliedAt >= query.since)).length, perDay: applicant.wishes.perDay,
+      // Nothing goes out without a look while the details contradict each other, or from an extension that does not have its forms checked.
+      autoSend: applicant.wishes.autoSend && !problems.some(stopsSending) && !isOlder(query.v, CHECKS_FROM),
     })
   })
   /** The vacancy and the person, when an application may be written at all. */
@@ -111,6 +119,12 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
     if ('error' in found) return c.json({ error: found.error }, found.status)
     const { answers, guessed, error } = await answerForm(ai.for(c.var.account), fields, found.person, found.vacancy, { alone: alone ?? found.person.wishes.autoSend, signal: c.req.raw.signal })
     return c.json({ answers, guessed, error: error ? aiFailure(error).body.error : null })
+  })
+  /** The second look at a form, with everything that really stands in its fields. */
+  app.post('/api/jobs/vacancies/:id/check', async c => {
+    const { answers } = z.object({ answers: pairs }).parse(await c.req.json())
+    const found = await open(c.var.account.id, c.req.param('id'))
+    return 'error' in found ? c.json({ error: found.error }, found.status) : c.json({ remarks: reviewAnswers(answers, found.person, found.vacancy) })
   })
   app.post('/api/jobs/vacancies/:id/sent', async c => {
     const body = z.object({ answers: pairs, typed: pairs.default([]), auto: z.boolean().default(false) }).parse(await c.req.json())
