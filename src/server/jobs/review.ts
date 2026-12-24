@@ -1,7 +1,7 @@
 // The second pair of eyes: looks at a filled-in form the way it goes to the company, and at the details behind it.
 // No AI: every answer is compared with the CV, the details and the vacancy by rules that can be read and tested.
-import { countedYears, countriesIn, isCountry, signature, skillsIn, workIn, type Applicant, type Application, type Problem, type Remark, type Vacancy } from '../../shared/jobs.ts'
-import { ABOUT_PAY, knownAnswer, isNothing, PLACE, type Person } from './answers.ts'
+import { countedYears, countriesIn, isCountry, isNothing, signature, skillsIn, workIn, type Applicant, type Application, type Problem, type Remark, type Vacancy } from '../../shared/jobs.ts'
+import { ABOUT_PAY, knownAnswer, PLACE, wishedPay, type Person } from './answers.ts'
 import { unproven } from './claims.ts'
 
 type Pair = { question: string; answer: string }
@@ -20,7 +20,12 @@ export function reviewAnswers(pairs: Pair[], person: Person, vacancy: About): Re
   pairs.forEach(({ question, answer }, index) => {
     const label = question.replace(/\s+/g, ' ').trim(), given = answer.trim()
     if (!given) return
-    if (ABOUT_PAY.test(label) && isNothing(given)) return add(index, 'salary', given)
+    if (ABOUT_PAY.test(label) && isNothing(given)) {
+      // A zero that the person has written into the details is a decision, any other one is a gap.
+      const wish = wishedPay(label, facts)
+      if (!wish || !isNothing(wish)) add(index, 'salary', given)
+      return
+    }
     if (/^(?:your |confirm |personal )*e-? ?mail/i.test(label) && contacts.email && given.toLowerCase() !== contacts.email.toLowerCase()) return add(index, 'contact', given)
     // The country code may stand in a field of its own, so only the end counts.
     if (/phone|mobile|contact number/i.test(label) && digits(given).length >= 7 && contacts.phone && digits(given).slice(-7) !== digits(contacts.phone).slice(-7)) return add(index, 'contact', given)
@@ -62,7 +67,7 @@ export function problemsOf(person: Person & Pick<Applicant, 'facts'>, applicatio
     if (missing) problems.push({ code: 'permit', home, citizen, given: facts.authorizedIn })
   }
   const zeros = applications.filter(entry => entry.answers.some(({ question, answer }) => ABOUT_PAY.test(question) && isNothing(answer))).length
-  if (!facts.salary || isNothing(facts.salary)) problems.push({ code: 'salary', zeros })
+  if (!facts.salary) problems.push({ code: 'salary', zeros })
   if (!facts.startDate) problems.push({ code: 'notice', said: [...new Set(said(/notice period|start (?:a new role|date|work)|when can you start|availab/))].slice(0, 4) })
   const work = workIn(cvText, now), right = countedYears(work)
   if (work.other >= 6 && work.developer >= 6 && profile.years >= right + 1) problems.push({ code: 'years', years: profile.years, developer: Math.round(work.developer / 1.2) / 10, other: Math.round(work.other / 1.2) / 10, right })

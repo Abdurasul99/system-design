@@ -14,7 +14,7 @@ const about = z.object({
   contacts: z.object({ firstName: short, lastName: short, email: z.union([z.literal(''), z.email()]), phone: short, city: short, country: short, linkedin: webAddress, github: webAddress, website: webAddress }),
   profile: z.object({ roles: z.array(z.enum(ROLES)).min(1).max(ROLES.length), skills: z.array(z.string().refine(name => SKILLS.includes(name))).max(SKILLS.length), years: z.number().min(0).max(40), languages: z.array(short).max(20) }),
   facts: z.object({
-    authorizedIn: z.array(z.string().regex(/^[A-Z]{2}$/)).max(60).nullable(), visa: short, salary: short, startDate: short, relocate: z.enum(['', 'yes', 'no']),
+    authorizedIn: z.array(z.string().regex(/^[A-Z]{2}$/)).max(60).nullable(), visa: short, salary: short, startDate: short, /** A page opened before an update does not send these: they stay as they are. */ currentSalary: short.optional(), source: short.optional(), relocate: z.enum(['', 'yes', 'no']),
     company: short, title: short, since: z.string().regex(/^(\d{4}-\d{2})?$/), school: short, degree: short, discipline: short, privacy: z.boolean(), confirmed: z.array(z.string().max(2000)).max(40).default([]),
   }),
   wishes: z.object({ regions: z.array(z.enum(REGIONS)).max(REGIONS.length), roles: z.array(z.enum(ROLES)).max(ROLES.length), minFit: z.number().int().min(40).max(100), perDay: z.number().int().min(1).max(200), perCompany: z.number().int().min(1).max(20), hideFaang: z.boolean(), hidden: z.array(short).max(300), exceptCountries: z.array(z.string().regex(/^[A-Z]{2}$/)).max(60), autoSend: z.boolean() }).partial(),
@@ -115,7 +115,7 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
   }
   app.post('/api/jobs/vacancies/:id/answers', async c => {
     // Older versions of the extension do not say whether somebody looks at the form.
-    const { fields, alone } = z.object({ fields: z.array(z.object({ id: z.string().min(1).max(300), label: z.string().max(2000), type: z.enum(FIELD_TYPES), options: z.array(z.string().max(500)).max(400), required: z.boolean() })).max(150), alone: z.boolean().optional() }).parse(await c.req.json())
+    const { fields, alone } = z.object({ fields: z.array(z.object({ id: z.string().min(1).max(300), label: z.string().max(2000), type: z.enum(FIELD_TYPES), options: z.array(z.string().max(500)).max(400), required: z.boolean(), format: z.enum(['date', 'number']).optional() })).max(150), alone: z.boolean().optional() }).parse(await c.req.json())
     const found = await open(c.var.account.id, c.req.param('id'))
     if ('error' in found) return c.json({ error: found.error }, found.status)
     const { answers, guessed, error } = await answerForm(ai.for(c.var.account), fields, found.person, found.vacancy, { alone: alone ?? found.person.wishes.autoSend, signal: c.req.raw.signal })

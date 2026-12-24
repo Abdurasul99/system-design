@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { APPLICATION_STATUSES, CHECKS_FROM, COUNTRY_NAMES, EXTENSION, isNamed, isOlder, LIMITS, missingFacts, OLDEST_EXTENSION, POINTS, REGIONS, ROLES, SKILLS, SKILLS_ENOUGH, stopsSending, YEARS_POINTS, YEARS_UNKNOWN, type Applicant, type Application, type ApplicationStatus, type FitLimit, type JobsState, type Match, type Region, type Role, type Wishes } from '../../shared/jobs.ts'
+import { APPLICATION_STATUSES, CHECKS_FROM, COUNTRY_NAMES, EXTENSION, isNamed, isNothing, isOlder, LIMITS, missingFacts, OLDEST_EXTENSION, POINTS, REGIONS, ROLES, SKILLS, SKILLS_ENOUGH, stopsSending, YEARS_POINTS, YEARS_UNKNOWN, type Applicant, type Application, type ApplicationStatus, type FitLimit, type JobsState, type Match, type Region, type Role, type Wishes } from '../../shared/jobs.ts'
 import { api, ApiError, errorCode } from '../api.ts'
 import { Checkup, REMARK } from '../components/checkup.tsx'
 import { formatDate, Icon, Logo, Notice, Strip } from '../components/ui.tsx'
@@ -544,7 +544,7 @@ function Details({ applicant, reading, run, onNamed }: { applicant: Applicant; r
   const contact = (field: keyof typeof contacts, label: string, type = 'text', autoComplete = 'off') => (
     <label>{t(label)}<input type={type} autoComplete={autoComplete} maxLength={type === 'url' ? 500 : 200} aria-invalid={missing.includes(field) || undefined} value={contacts[field]} {...(type === 'url' ? { placeholder: 'https://' } : {})} onChange={event => setDraft({ ...draft, contacts: { ...contacts, [field]: event.target.value } })} /></label>
   )
-  const fact = (field: 'visa' | 'salary' | 'startDate' | 'company' | 'title' | 'since' | 'school' | 'degree' | 'discipline', label: string, more: { type?: string; placeholder?: string } = {}) => (
+  const fact = (field: 'visa' | 'salary' | 'currentSalary' | 'source' | 'startDate' | 'company' | 'title' | 'since' | 'school' | 'degree' | 'discipline', label: string, more: { type?: string; placeholder?: string } = {}) => (
     <label>{t(label)}<input type={more.type ?? 'text'} maxLength={200} placeholder={more.placeholder ? t(more.placeholder) : undefined} value={facts[field]} onChange={event => setDraft({ ...draft, facts: { ...facts, [field]: event.target.value } })} /></label>
   )
   return (
@@ -568,7 +568,9 @@ function Details({ applicant, reading, run, onNamed }: { applicant: Applicant; r
           <label className="check"><input type="checkbox" checked={facts.authorizedIn?.length === 0} onChange={event => setDraft({ ...draft, facts: { ...facts, authorizedIn: event.target.checked ? [] : null } })} />{t('Таких стран нет, виза нужна везде|There are none, I need a visa everywhere|없음. 모든 국가에서 비자 필요')}</label>
           <div className="form">{fact('visa', 'Виза сейчас|Current visa|현재 비자', { placeholder: 'Например: E-7, до 2028|For example: E-7 until 2028|예: E-7, 2028년까지' })}
             <label>{t('Готов переехать|Ready to relocate|이주 가능')}<select value={facts.relocate} onChange={event => setDraft({ ...draft, facts: { ...facts, relocate: event.target.value as typeof facts.relocate } })}><option value="">{t('Отвечу сам в анкете|I will answer in the form|지원서에서 직접 답변')}</option><option value="yes">{t('Да|Yes|예')}</option><option value="no">{t('Нет|No|아니요')}</option></select></label>
-            {fact('startDate', 'Когда можешь начать|When you can start|입사 가능 시기', { placeholder: 'Например: через месяц|For example: one month after an offer|예: 합격 후 1개월' })}{fact('salary', 'Ожидаемая зарплата|Expected salary|희망 연봉', { placeholder: 'Пусто: отвечу сам|Empty: I will answer myself|비우면 직접 답변' })}</div>
+            {fact('startDate', 'Когда можешь начать|When you can start|입사 가능 시기', { placeholder: 'Например: 3 months|For example: 3 months|예: 3 months' })}{fact('salary', 'Ожидаемая зарплата|Expected salary|희망 연봉', { placeholder: 'Пусто: отвечу сам|Empty: I will answer myself|비우면 직접 답변' })}
+            {fact('currentSalary', 'Зарплата сейчас|Current salary|현재 연봉', { placeholder: 'Пусто: отвечу сам|Empty: I will answer myself|비우면 직접 답변' })}{fact('source', 'Откуда узнал о вакансии|How you heard about the job|지원 경로', { placeholder: 'Пусто: сайт компании|Empty: the careers page|비우면 회사 채용 페이지' })}</div>
+          {facts.salary && isNothing(facts.salary) && <p className="muted">{t('Компании увидят «0» так, как написано. Если анкеты начнут отсеивать автоматически, поменяй на Negotiable.|Companies will see “0” exactly as written. If forms get rejected automatically, change it to Negotiable.|회사에는 “0”이 그대로 전달됩니다. 자동으로 탈락하는 일이 생기면 Negotiable로 바꾸세요.')}</p>}
         </section>
         <section><h2>{t('Работа и учёба|Work and education|경력과 학력')}</h2><div className="form">
           {fact('company', 'Последняя компания|Latest company|최근 회사')}{fact('title', 'Должность там|Position there|직책')}{fact('since', 'Работаешь там с|There since|입사 시기', { type: 'month' })}{fact('school', 'Университет|University|대학교')}{fact('degree', 'Степень, как в анкетах|Degree, as forms write it|학위', { placeholder: "Bachelor's Degree" })}{fact('discipline', 'Специальность|Field of study|전공', { placeholder: 'Computer Science' })}
@@ -580,7 +582,7 @@ function Details({ applicant, reading, run, onNamed }: { applicant: Applicant; r
           <Several label={t('Технологии|Technologies|기술')} add={t('Добавить технологию|Add a technology|기술 추가')} values={profile.skills} all={SKILLS} onChange={skills => setDraft({ ...draft, profile: { ...profile, skills } })} />
         </section>
         <section><h2>{t('Согласия|Consents|동의')}</h2>
-          <label className="check"><input type="checkbox" checked={facts.privacy} onChange={event => setDraft({ ...draft, facts: { ...facts, privacy: event.target.checked } })} />{t('Отмечать за меня «Я прочитал уведомление об обработке данных». Остальные согласия я отмечаю сам.|Tick “I have read the privacy notice” for me. I tick all other consents myself.|“개인정보 처리 안내를 읽었습니다”를 대신 체크하기. 나머지 동의는 직접 합니다.')}</label>
+          <label className="check"><input type="checkbox" checked={facts.privacy} onChange={event => setDraft({ ...draft, facts: { ...facts, privacy: event.target.checked } })} />{t('Соглашаться за меня на обработку моих персональных данных для заявки и отмечать «Я прочитал уведомление о данных». Рассылки, арбитраж и другие согласия я отмечаю сам.|Agree for me to the processing of my personal data for the application and tick “I have read the privacy notice”. I decide about mailings, arbitration and other consents myself.|지원을 위한 개인정보 처리에 대신 동의하고 “개인정보 처리 안내를 읽었습니다”를 체크하기. 광고 수신, 중재 및 기타 동의는 직접 합니다.')}</label>
         </section>
         <div className="save-bar"><button className="primary" disabled={!changed}>{t('Сохранить анкету|Save my details|정보 저장')}</button>
           <span role="status" className="muted">{invalid ? t('Исправь отмеченное поле.|Correct the marked field.|표시된 항목을 수정하세요.') : changed ? t('Есть несохранённые изменения.|There are unsaved changes.|저장하지 않은 변경 사항이 있습니다.') : t('Всё сохранено.|Everything is saved.|모두 저장되었습니다.')}</span></div>

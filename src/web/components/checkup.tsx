@@ -42,7 +42,7 @@ function One({ problem, applicant: { facts, profile }, onSave, choose }: { probl
     }
     case 'salary': return <>
       <h3>{t('Какую зарплату называть|Which salary to name|희망 연봉')}</h3>
-      <p>{problem.zeros > 0 ? t(`«0» ушёл в анкетах: ${problem.zeros}. Компания видит ноль, а не «обсудим». Сайт его больше не подставит. Напиши сумму с валютой или Negotiable.|“0” went out in ${problem.zeros} ${problem.zeros === 1 ? 'form' : 'forms'}. The company reads a zero and not “let us talk”. The site will not use it again. Write an amount with its currency or Negotiable.|지원서 ${problem.zeros}건에 “0”이 전달되었습니다. 회사에는 협의가 아니라 0으로 보입니다. 이제 사이트가 다시 사용하지 않습니다. 통화와 함께 금액을 쓰거나 Negotiable이라고 쓰세요.`) : t('Пусто, поэтому анкеты с этим вопросом ждут тебя.|Empty, so forms with this question wait for you.|비어 있어서 이 질문이 있는 지원서는 내 답변을 기다립니다.')}</p>
+      <p>{problem.zeros > 0 ? t(`«0» ушёл в анкетах: ${problem.zeros}. Компания видит ноль, а не «обсудим». Напиши сумму с валютой или Negotiable. Если напишешь 0, сайт будет отправлять 0.|“0” went out in ${problem.zeros} ${problem.zeros === 1 ? 'form' : 'forms'}. The company reads a zero and not “let us talk”. Write an amount with its currency or Negotiable. If you write 0, the site sends 0.|지원서 ${problem.zeros}건에 “0”이 전달되었습니다. 회사에는 협의가 아니라 0으로 보입니다. 통화와 함께 금액을 쓰거나 Negotiable이라고 쓰세요. 0이라고 쓰면 0이 전달됩니다.`) : t('Пусто, поэтому анкеты с этим вопросом ждут тебя.|Empty, so forms with this question wait for you.|비어 있어서 이 질문이 있는 지원서는 내 답변을 기다립니다.')}</p>
       {write('salary', 'Ожидаемая зарплата|Expected salary|희망 연봉', 'Negotiable')}
     </>
     case 'notice': return <>

@@ -69,6 +69,24 @@ const ashby = page(`<div id="root"><div class="ashby-application-form-container"
   for (const button of document.querySelectorAll('[class*=yesno] button')) button.addEventListener('click', () => { for (const one of button.parentElement.children) one.classList.toggle('_active_1', one === button) })
   document.querySelector('.ashby-application-form-submit-button').addEventListener('click', () => { document.querySelector('#root').innerHTML = '<div class="ashby-application-form-success-container">Your application was successfully submitted.</div>' })`)
 
+/** Questions about money, the first day, the source and personal data, added to the form of Lever. The calendar behaves like the one of Ashby: it writes the date in its own way and takes a date away that is chosen twice. */
+export const ROUTINE = `if (document.querySelector('.location-input')) {
+  const add = (label, field) => document.querySelector('#btn-submit').previousElementSibling.insertAdjacentHTML('beforeend', '<li class="application-question"><label><div class="application-label">' + label + ' <span>✱</span></div><div class="application-field">' + field + '</div></label></li>')
+  add('What is your current total annual salary? (incl. currency)', '<input name="now" type="text" required>')
+  add('What are your salary expectations?', '<input name="wish" type="number" required>')
+  add('When can you start a new role?', '<input name="calendar" type="text" placeholder="Pick date..." required>')
+  add('Earliest start date', '<input name="native" type="date" required>')
+  add('Preferred start date', '<input name="european" type="text" placeholder="DD/MM/YYYY" required>')
+  add('Notice period (days)', '<input name="days" type="number" required>')
+  add('What is your current notice period?', '<input name="notice" type="text" required>')
+  add('How did you hear about us?', '<select name="source" required><option value="">Select...</option><option>Company website</option><option>LinkedIn</option><option>Other</option></select>')
+  add('Do you consent to the Processing of Personal Information in the link below?', '<input name="consent" type="checkbox" value="Yes" required>')
+  const calendar = document.querySelector('[name=calendar]')
+  let chosen = ''
+  calendar.addEventListener('input', () => { const iso = /^(\\d{4})-(\\d\\d)-(\\d\\d)$/.exec(calendar.value), own = /^\\d\\d.\\d\\d.\\d{4}$/.test(calendar.value) ? calendar.value : '', next = iso ? iso[2] + '/' + iso[3] + '/' + iso[1] : own; chosen = next === chosen ? '' : next })
+  calendar.addEventListener('blur', () => { calendar.value = chosen })
+}`
+
 export function formAt(host: string, pathname: string): string | null {
   if (host === 'job-boards.greenhouse.io') return greenhouse
   if (host === 'jobs.lever.co') return pathname.endsWith('/thanks') ? page('<h1>Application submitted!</h1>', '') : lever

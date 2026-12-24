@@ -1,10 +1,10 @@
 // The second look at a form: what an AI, a page of a company or an old answer may get wrong. The person and the companies are invented.
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { answerForm, isNothing, knownAnswer, toLearn, type Person } from '../../src/server/jobs/answers.ts'
+import { answerForm, knownAnswer, toLearn, waitIn, type Person } from '../../src/server/jobs/answers.ts'
 import { unproven } from '../../src/server/jobs/claims.ts'
 import { problemsOf, reviewAnswers } from '../../src/server/jobs/review.ts'
-import { contactsIn, countedYears, EMPTY_FACTS, helpsWithVisa, isCountry, mainLanguage, profileIn, signature, skillsIn, studyIn, workIn, type FormField } from '../../src/shared/jobs.ts'
+import { contactsIn, countedYears, EMPTY_FACTS, helpsWithVisa, isCountry, isNothing, mainLanguage, profileIn, signature, skillsIn, studyIn, workIn, type FormField } from '../../src/shared/jobs.ts'
 
 const NOW = new Date('2026-12-24')
 const CV = `Lola Karimova
@@ -118,6 +118,41 @@ describe('answers that were right once', () => {
 
   test('one notice period for all companies wins over what was typed somewhere', async () => {
     assert.deepEqual(await fill([field('What is your notice period?')], { 'what is your notice period': '2-3 month' }, { startDate: '1 month' }), { 'What is your notice period?': ['1 month'] })
+  })
+
+  // What a person who sends many forms has decided once. The questions stand in real forms like this.
+  const decided = { salary: '0', currentSalary: '0', startDate: '3 months', source: 'LinkedIn', privacy: true }
+  const given = (label: string, options: string[] = [], more: Partial<FormField> = {}, facts = {}) => knownAnswer(field(label, { options, type: options.length ? 'one' : 'text', ...more }), { ...person, facts: { ...person.facts, ...decided, ...facts } }, london, NOW)
+  const tick = { type: 'tick' as const }
+
+  for (const [label, options, more, answer] of [
+    ['What is your current total annual salary? (incl. currency)', [], {}, '0'], ['What is your expected monthly base salary for this role? Please enter the amount and indicate the currency', [], {}, '0'], ['What are your salary expectations?', [], { format: 'number' }, '0'],
+    ['Desired salary', ['Under 50,000', '50,000 - 80,000', 'Prefer not to say'], {}, 'Prefer not to say'], ['Desired salary', ['0 - 50,000', '50,000 - 80,000'], {}, null], ['Is the salary range of 80,000 - 90,000 acceptable?', ['Yes', 'No'], {}, null], ['Are you comfortable with a salary within this range?', [], {}, null], ['Expected salary currency', [], {}, null],
+    ['When would you be available to start? (earliest date or approximate timeframe)', [], {}, '3 months'], ['When can you start a new role?', [], { format: 'date' }, '2027-03-24'], ['What is your current notice period?', [], {}, '3 months'], ['Notice period', ['Immediately', '1 month', '3 months', 'More than 3 months'], {}, '3 months'],
+    ['Notice period', ['0-1 month', '1-3 months', '3-6 months'], {}, '1-3 months'], ['Notice period', ['30 days', '60 days', '90 days', '90+ days or more'], {}, '90 days'], ['Notice period', ['1 month', '13 months', 'Less than 3 months'], {}, null],
+    ['Notice period (in days)', [], { format: 'number' }, '90'], ['Notice period in weeks', [], {}, '13'], ['Notice period', [], { format: 'number' }, null], ['When did you start at your current company?', [], {}, undefined], ['What is your availability for an interview?', [], {}, undefined], ['Start date', [], { part: 'work' }, null], ['I can begin on the start date', [], tick, null],
+    ['How did you hear about FuriosaAI?', ['LinkedIn', 'Company website', 'Other'], {}, 'LinkedIn'], ['How did you hear about this job?', [], {}, 'LinkedIn'], ['Where did you find this vacancy?', ['Linked In', 'Indeed'], {}, 'Linked In'], ['How did you hear about us?', ['LinkedIn job post', 'LinkedIn message from a recruiter'], {}, 'LinkedIn job post'],
+    ['How did you hear about us?', ['Referral', 'Job board', 'Other'], {}, 'Job board'], ['How did you hear about us?', ['Referral', 'University', 'Other'], {}, 'Other'], ['How did you learn Python?', [], {}, undefined],
+    ['Do you consent to the Processing of Personal Information in the link below? Yes', [], tick, 'yes'], ['I agree to the processing of my personal data', ['I agree', 'I do not agree'], {}, 'I agree'], ['개인정보 수집 및 이용에 동의합니까?', ['동의하지 않음', '동의함'], {}, '동의함'], ['I acknowledge that I have read the Candidate Privacy Notice', ['I acknowledge'], {}, 'I acknowledge'],
+    ['I agree to the processing of my personal data for marketing', ['Yes', 'No'], {}, null], ['개인정보 제3자 제공에 동의합니까?', ['동의함', '동의하지 않음'], {}, null], ['I agree to the privacy policy and certify that my answers are accurate', [], tick, null], ['Do you have experience with GDPR?', ['Yes', 'No'], {}, undefined], ['Email me about new jobs', [], tick, null],
+  ] as [string, string[], Partial<FormField>, string | null | undefined][]) test(`decided once: ${label} ${options.join(' / ') || more.format || more.type || ''}`, () => assert.deepEqual(given(label, options, more), typeof answer === 'string' ? [answer] : answer))
+
+  test('nothing is agreed to without the permission of the person', () => assert.equal(given('Do you consent to the processing of your personal data?', ['Yes', 'No'], {}, { privacy: false }), null))
+
+  test('a zero of the person is no mistake, a zero against the details is one', () => {
+    const who = { ...person, facts: { ...person.facts, ...decided } }
+    assert.deepEqual([look('Expected salary', '0', london, who), look('What is your current annual salary?', '0', london, who), look('Expected salary', '0', london, { ...who, facts: { ...who.facts, salary: '60,000 EUR' } })], [null, null, 'salary'])
+    assert.ok(!problemsOf(who, [{ answers: [{ question: 'Expected salary', answer: '0' }] }], NOW).some(({ code }) => code === 'salary' || code === 'notice'))
+  })
+
+  test('the salary now and the wished one in one question', () => {
+    assert.deepEqual(given('Current and expected salary'), ['0'])
+    assert.equal(given('Current and expected salary', [], {}, { salary: '60,000 EUR' }), null)
+  })
+
+  test('how long until the first day', () => {
+    assert.deepEqual(['3 months', '2-3 weeks', 'Three months after an offer', 'Immediately', '2027-03-01', 'Negotiable'].map(waitIn), [{ count: 3, unit: 'month' }, { count: 3, unit: 'week' }, { count: 3, unit: 'month' }, { count: 0, unit: 'day' }, null, null])
+    assert.deepEqual([given('When can you start?', [], { format: 'date' }, { startDate: '2 weeks' }), given('When can you start?', [], { format: 'date' }, { startDate: '2027-05-01' }), given('When can you start?', [], { format: 'date' }, { startDate: 'Negotiable' })], [['2027-01-07'], ['2027-05-01'], null])
   })
 
   test('dates under the university are the dates of the studies, under the company those of the job', async () => {

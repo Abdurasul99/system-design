@@ -16,10 +16,12 @@ export interface Profile { roles: Role[]; skills: string[]; /** Years of paid wo
 export interface Facts {
   /** Countries where no visa support is needed; null: not answered yet */
   authorizedIn: string[] | null
-  visa: string; salary: string; startDate: string; relocate: '' | 'yes' | 'no'
+  visa: string; /** What the person wants to earn. A zero is sent only when the person wrote it here. */ salary: string; currentSalary: string; startDate: string; relocate: '' | 'yes' | 'no'
+  /** The answer to "How did you hear about us?" */
+  source: string
   company: string; title: string; since: string
   school: string; degree: string; discipline: string
-  /** Tick "I have read the privacy notice" for me */
+  /** Agree for me to the processing of my personal data for the application, and tick "I have read the privacy notice" */
   privacy: boolean
   /** Remarks of the check that the person has looked at and wants to keep as they are, see `signature` */
   confirmed: string[]
@@ -67,6 +69,8 @@ export type Problem =
   | { code: 'years'; years: number; developer: number; other: number; right: number }
   | { code: 'skills'; names: string[] }
 /** The same remark is not made again after the person has said that all is right. New facts make a new remark. */
+/** A zero stands for "I do not want to say", but a company reads a zero. */
+export const isNothing = (answer: string) => /^[^\p{L}\d]*0+(?:[.,]0+)?(?:\s*[a-z]{3})?[^\p{L}\d]*$/iu.test(answer) || /^[\s.\-–—_/]*$|^n\/?a$/i.test(answer.trim())
 export const signature = (problem: Problem) => JSON.stringify(problem)
 export const stopsSending = (problem: Problem) => problem.code === 'permit'
 /** What the first page tells about the applications. */
@@ -99,6 +103,8 @@ export interface FormField {
   part?: 'study' | 'work'
   /** Which one it is among several with the same label and the same kind of options */
   nth?: number
+  /** What the field accepts, where it is more than plain text */
+  format?: 'date' | 'number' | undefined
 }
 
 // ---- Technologies ----
@@ -469,10 +475,10 @@ export function withoutContacts(text: string, contacts: Contacts): string {
 }
 
 export const EMPTY_CONTACTS: Contacts = { firstName: '', lastName: '', email: '', phone: '', city: '', country: '', linkedin: '', github: '', website: '' }
-export const EMPTY_FACTS: Facts = { authorizedIn: null, visa: '', salary: '', startDate: '', relocate: '', company: '', title: '', since: '', school: '', degree: '', discipline: '', privacy: false, confirmed: [] }
+export const EMPTY_FACTS: Facts = { authorizedIn: null, visa: '', salary: '', currentSalary: '', startDate: '', source: '', relocate: '', company: '', title: '', since: '', school: '', degree: '', discipline: '', privacy: false, confirmed: [] }
 export const DEFAULT_WISHES: Wishes = { regions: ['korea', 'asia', 'europe', 'anywhere'], roles: [], minFit: 70, perDay: 50, perCompany: 3, hideFaang: true, hidden: [], exceptCountries: [], autoSend: false }
 /** The newest version of the browser extension; the same number stands in extension/manifest.json. */
-export const EXTENSION = '1.4.1'
+export const EXTENSION = '1.4.2'
 /** Older ones no longer understand the site. Everything between the two still works. */
 export const OLDEST_EXTENSION = '1.2.1'
 /** From this version on every form is checked once more, by rules and not by an AI, before it is sent without the person. */

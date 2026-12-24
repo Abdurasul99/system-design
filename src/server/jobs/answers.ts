@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { COUNTRY_NAMES, countriesIn, isCountry, isNamed, skillsIn, studyIn, withoutContacts, workIn, type Applicant, type FormField, type Vacancy } from '../../shared/jobs.ts'
+import { COUNTRY_NAMES, countriesIn, isCountry, isNamed, isNothing, skillsIn, studyIn, withoutContacts, workIn, type Applicant, type FormField, type Vacancy } from '../../shared/jobs.ts'
 import type { Ai } from '../ai/client.ts'
 import { isQuoteOf } from '../ai/quotes.ts'
 import { unproven } from './claims.ts'
@@ -13,7 +13,11 @@ export const learnKey = (label: string, company: string) => simple(label).split(
 
 const PRIVATE_LIFE = /\b(gender|race|ethnic\w*|hispanic|latin[oax]|veteran|disabilit\w+|sexual orientation|transgender|pronouns?|lgbt\w*|religio\w+|marital)\b/i
 const PROMISE = /\b(i (?:agree|certify|acknowledge|confirm|consent|understand|have read|attest)|confirm receipt|terms (?:of|and)|arbitration|by (?:checking|submitting|selecting))\b/i
-const PRIVACY = /privacy (?:notice|policy|statement)|data (?:protection|processing|privacy)|gdpr|(?:process|store|retain)\w* (?:of )?(?:my|your) (?:personal )?(?:data|information)/i
+const PRIVACY = /privacy (?:notice|policy|statement)|data (?:protection|processing|privacy)|gdpr|(?:process|stor|retain|collect|handl)\w*\b[^.?!]{0,60}\b(?:my|your|personal) (?:personal )?(?:data|information|details)\b|개인 ?정보/i
+/** "Do you have experience with GDPR?" is about work, not about a consent. */
+const isConsent = (label: string) => PRIVACY.test(label) && !/\bexperience\b|\bfamiliar|\bknowledge\b|\bworked\b|have you (?:ever|built|designed|used)|경험/i.test(label)
+/** A consent that also promises something else is not only about the data of this application. */
+const MORE_THAN_DATA = /arbitration|certif|accura|truthful|terms (?:of|and)|marketing|newsletter|promotion|background check|third.part|text messages?|\bsms\b|마케팅|광고|제 ?3 ?자/i
 /** Whether this very application was written with the help of an AI is for the person to say. */
 const ABOUT_AI = /\b(?:chatgpt|artificial intelligence|generative|\bai\b|llms?)\b[^?]{0,80}\b(?:used?|using|assist\w*|help\w*|generated?|writ\w+|application|interview)\b|\b(?:use|used|using)\b[^?]{0,40}\b(?:ai|chatgpt|llms?)\b/i
 
@@ -23,8 +27,11 @@ const aboutPermit = (label: string) => MAY_WORK.test(label) || SUPPORT.test(labe
 export const ABOUT_PAY = /salary|compensation|\bpay\b (?:expect|range)|remuneration|\bctc\b|연봉|급여/i
 /** What somebody earns now is another number than what they want. */
 export const asksCurrentPay = (label: string) => ABOUT_PAY.test(label) && /\b(?:current|present|last|existing)\b|현재/i.test(label)
-/** A zero stands for "I do not want to say", but a company reads a zero. */
-export const isNothing = (answer: string) => /^[^\p{L}\d]*0+(?:[.,]0+)?(?:\s*[a-z]{3})?[^\p{L}\d]*$/iu.test(answer) || /^[\s.\-–—_/]*$|^n\/?a$/i.test(answer.trim())
+/** The salary from the details that this question is about. */
+export const wishedPay = (label: string, facts: Pick<Applicant['facts'], 'salary' | 'currentSalary'>) => (!asksCurrentPay(label) ? facts.salary : /\b(?:expected|desired)\b|희망/i.test(label) && facts.salary !== facts.currentSalary ? '' : facts.currentSalary)
+const SOURCE = /how (?:did|have) you (?:first )?(?:hear|heard|find|found|come across|learn(?:ed)? (?:about|of))\b|how you (?:first )?(?:heard|found|learned about)|where (?:did|have) you (?:first )?(?:hear|heard|find|found|see|seen|learn)\b|hear about (?:us|this|the|our)\b|^(?:application |referral |candidate )?source$|지원 ?경로|알게 된 (?:경로|계기)/
+const START = /notice period|how much notice|(?:when|how soon|what date)(?: \w+){0,2}? (?:can|could|would|will|might|are) you\b.{0,40}\b(?:start|join|begin)\b|when are you available$|(?:earliest|available|preferred|desired|possible|expected) (?:start|to start|joining)|(?:start|joining) date|availability (?:to (?:start|join)|date)|^(?:what is )?(?:your )?(?:current )?availability$|입사 ?(?:가능|예정|희망)/
+const NOT_START = /interview|\bcalls?\b|\bhours?\b|weekend|travel|\bshifts?\b|time ?zone|면접/
 export const PLACE = /^(?:your )?(?:current )?(?:location|city)\b|where are you (?:currently )?(?:based|located|living)|current location|city (?:and|state)/i
 /** Dates and pieces of the education mean something else in the next form. */
 const PIECE = /^(?:start|end) date\b|^education history\b|^from\b|^to\b$/i
@@ -38,25 +45,79 @@ function choose(field: FormField, wanted: RegExp): string[] | null {
   return fitting.length === 1 ? fitting : null
 }
 const yesNo = (field: FormField, yes: boolean): string[] | null => (field.type === 'text' ? [yes ? 'Yes' : 'No'] : choose(field, yes ? /^(yes|true|예|네)\b/i : /^(no|false|아니)(?!t)/i))
+const COUNT: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 }, DAYS = { day: 1, week: 7, month: 30 }
+/** "3 months", "2-3 weeks" (the later one), "now". `null`: something else, for example a date. */
+export function waitIn(text: string): { count: number; unit: keyof typeof DAYS } | null {
+  if (/^(?:immediately|now|asap|right away|at once)\b/i.test(text.trim())) return { count: 0, unit: 'day' }
+  const [, count, unit] = /\b(\d{1,3}|one|two|three|four|five|six)[ -]*(day|week|month)s?\b/i.exec(text) ?? []
+  return count && unit ? { count: COUNT[count.toLowerCase()] ?? Number(count), unit: unit.toLowerCase() as keyof typeof DAYS } : null
+}
+/** When the person can start, in the way this field wants it. */
+function startIn(field: FormField, wish: string, now: Date): string[] | null {
+  const wait = waitIn(wish)
+  if (!wish || field.type === 'tick') return null
+  if (field.format === 'date') {
+    if (/^\d{4}-\d\d-\d\d$/.test(wish)) return [wish]
+    if (!wait) return null
+    const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + (wait.unit === 'month' ? wait.count : 0), now.getUTCDate() + (wait.unit === 'month' ? 0 : wait.count * DAYS[wait.unit])))
+    return [day.toISOString().slice(0, 10)]
+  }
+  const same = field.options.filter(option => simple(option) === simple(wish))
+  if (same.length === 1) return same
+  if (field.options.length) {
+    // "1-3 months" and "90 days" mean three months as well, "more than 3 months" does not.
+    if (!wait) return null
+    if (!wait.count) return choose(field, /^(?:immediate|now|asap|right away)/i)
+    const days = wait.count * DAYS[wait.unit], ways = (Object.keys(DAYS) as (keyof typeof DAYS)[]).filter(unit => days % DAYS[unit] === 0).map(unit => `${days / DAYS[unit]} *${unit}s?`)
+    return choose(field, new RegExp(`^(?!.*(?:more|less|over|under|fewer|longer|than|[<>])).*(?<!\\d)(?:${ways.join('|')})\\b`, 'i'))
+  }
+  // "Notice period (days)" with "3" in it would promise to start in three days.
+  const units = (Object.keys(DAYS) as (keyof typeof DAYS)[]).filter(unit => new RegExp(`\\b${unit}s\\b`, 'i').test(field.label))
+  if (wait && units.length === 1) return [String(Math.round(wait.count * DAYS[wait.unit] / DAYS[units[0]!]))]
+  return field.format === 'number' ? null : [wish]
+}
+/** "How did you hear about us?" */
+function sourceIn(field: FormField, source: string): string[] | null {
+  if (field.type === 'tick') return null
+  if (!source) return field.options.length ? choose(field, /career|company (?:web)?site|our website|corporate site/i) ?? choose(field, /^other/i) : ['Company careers page']
+  if (!field.options.length) return [source]
+  const named = field.options.filter(option => simple(option).replaceAll(' ', '').includes(simple(source).replaceAll(' ', ''))), exact = named.filter(option => simple(option) === simple(source)), posts = named.filter(option => /\b(?:jobs?|posts?|postings?)\b/i.test(option))
+  for (const list of [exact, named, posts]) if (list.length === 1) return list
+  if (named.length) return null
+  return (/^linked ?in$/i.test(source) ? choose(field, /job ?(?:board|site|portal)/i) ?? choose(field, /social (?:media|network)/i) : null) ?? choose(field, /^other/i)
+}
+/** `null`: the field asks for something else about money, for example whether a range is fine. */
+function payIn(field: FormField, wish: string): string[] | null {
+  const { label, options, type } = field
+  if (!wish || type === 'tick') return null
+  if (options.length) {
+    const same = options.filter(option => simple(option) === simple(wish))
+    if (same.length === 1) return same
+    // A zero is no range: only an option that says nothing either means the same.
+    return isNothing(wish) ? choose(field, /prefer not|rather not|negotiable|not (?:to )?(?:say|disclose|share)|to be discussed/i) : null
+  }
+  if (/^(?:is|are|does|do|would|will|can)\b[^?]*\b(?:range|comfortable|acceptable|align\w*|within|works? for you|ok(?:ay)?|agree)\b/i.test(label) || (/\bcurrency\W*$/i.test(label) && !/incl|\bwith\b|\band\b|&|indicat|specif|amount/i.test(label))) return null
+  return [wish]
+}
 const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
 /** The words of the CV are not among the options, so the AI looks for the option that means the same. */
 const orAsk = (known: string[] | null) => known ?? undefined
 
 /** What is known for certain. `null`: the person has to answer; `undefined`: nothing is known about this question here. */
-export function knownAnswer(field: FormField, { contacts, facts, cvText }: Person, vacancy: About): string[] | null | undefined {
+export function knownAnswer(field: FormField, { contacts, facts, cvText }: Person, vacancy: About, now = new Date()): string[] | null | undefined {
   const label = field.label.replace(/\s+/g, ' ').trim(), name = simple(label), city = isCountry(contacts.city) ? '' : contacts.city
   const say = (value: string) => {
-    if (!value) return null
+    // A single box to tick is a consent or a yes, never a text.
+    if (!value || field.type === 'tick') return null
     if (!field.options.length) return [value]
     const same = field.options.filter(option => simple(option) === simple(value))
     return same.length === 1 ? same : choose(field, new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i'))
   }
   if (PRIVATE_LIFE.test(label)) return choose(field, /decline|prefer not|(?:do not|don.t) (?:wish|want)|not to (?:say|answer|disclose|self)|choose not/i)
-  if (PRIVACY.test(label) && (field.type === 'tick' || field.type === 'one' || field.type === 'many')) {
-    // A consent that also promises something else is not only about privacy.
-    if (!facts.privacy || /arbitration|certif|accura|truthful|terms (?:of|and)|marketing|text messages?|\bsms\b/i.test(label)) return null
-    return field.type === 'tick' ? ['yes'] : field.options.length === 1 ? field.options : choose(field, /^(yes|i (?:agree|acknowledge|consent|confirm|have read)|acknowledge|confirm|agree)/i)
+  if (isConsent(label) && (field.type === 'tick' || field.type === 'one' || field.type === 'many')) {
+    if (!facts.privacy || MORE_THAN_DATA.test(label)) return null
+    return field.type === 'tick' ? ['yes'] : field.options.length === 1 ? field.options : choose(field, /^(?:yes|i (?:agree|accept|acknowledge|consent|confirm|have read)|accept|acknowledge|confirm|agree|consent|예|네|동의(?!하지|\s*(?:안|거부)))/i)
   }
   if (PROMISE.test(label) || ABOUT_AI.test(label)) return null
 
@@ -113,11 +174,11 @@ export function knownAnswer(field: FormField, { contacts, facts, cvText }: Perso
   if (/^degree/.test(name)) return orAsk(say(facts.degree))
   if (/^(discipline|field of study|major)/.test(name)) return orAsk(say(facts.discipline))
 
-  if (/how did you (first )?(hear|learn|find)|where did you (hear|find|see)|^source$/.test(name)) return field.options.length ? choose(field, /career|company (?:web)?site|our website|corporate site/i) ?? choose(field, /^other/i) : ['Company careers page']
+  if (SOURCE.test(name)) return sourceIn(field, facts.source)
   if (/relocat/.test(name)) return facts.relocate && !/assist|package|support/.test(name) ? yesNo(field, facts.relocate === 'yes') : null
-  if (asksCurrentPay(label)) return null
-  if (ABOUT_PAY.test(label)) return isNothing(facts.salary) ? null : say(facts.salary)
-  if (/notice period|when (can|could|would) you (be able to )?start|(earliest|available|preferred|desired) (start|to start)|start date|availability/.test(name)) return say(facts.startDate)
+  if (ABOUT_PAY.test(label)) return payIn(field, wishedPay(label, facts))
+  // Under a university or a company it is the past.
+  if (START.test(name) && !NOT_START.test(name)) return field.part ? null : startIn(field, facts.startDate, now)
   if (/(previously|ever|before|former|currently).{0,40}(work|employ)|(work|employ)\w*.{0,60}(before|previously|in the past)/.test(name) && (name.includes(simple(vacancy.company)) || /\b(us|our company|here)\b/.test(name))) return cvText.toLowerCase().includes(vacancy.company.toLowerCase()) ? null : yesNo(field, false)
   return undefined
 }
@@ -230,7 +291,7 @@ export function toLearn(typed: { question: string; answer: string }[], person: P
   const learned: Record<string, string> = {}
   for (const { question, answer } of typed) {
     const key = learnKey(question, vacancy.company)
-    if (!key || !answer.trim() || answer.length > 200 || /\bwhy\b|cover letter/i.test(question) || PRIVATE_LIFE.test(question) || PROMISE.test(question) || PRIVACY.test(question) || !mayRepeat(question, answer) || (ABOUT_AI.test(question) && /application|answer|\bform\b|cover letter|resume|\bcv\b|interview/i.test(question))) continue
+    if (!key || !answer.trim() || answer.length > 200 || /\bwhy\b|cover letter/i.test(question) || PRIVATE_LIFE.test(question) || PROMISE.test(question) || isConsent(question) || !mayRepeat(question, answer) || (ABOUT_AI.test(question) && /application|answer|\bform\b|cover letter|resume|\bcv\b|interview/i.test(question))) continue
     if (simple(vacancy.company) && simple(answer).includes(simple(vacancy.company))) continue
     if (knownAnswer({ id: '', label: question, type: 'text', options: [], required: true }, person, vacancy)) continue
     learned[key] = answer.trim()

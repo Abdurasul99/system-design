@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test'
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
 import type { Application, JobsState } from '../../src/shared/jobs.ts'
 import { base64, CV, fakeBoards } from '../jobs.ts'
-import { formAt } from './forms.ts'
+import { formAt, ROUTINE } from './forms.ts'
 import { startSite, type Site } from './site.ts'
 
 /** The ordinary Chrome refuses extensions from the command line, so this test needs the browser of Playwright: npx playwright install chromium */
@@ -220,6 +220,27 @@ test('sending without the person: what the page of the company writes over is co
   assert.ok((await stubborn.locator('.job-helper-open').allInnerTexts()).some(text => text.startsWith('Email')))
   await stubborn.waitForTimeout(4500)
   assert.deepEqual(await applications(), [])
+  meddling = ''
+})
+
+test('sending without the person: money, the first day, the source and the consent as the person has decided once', { skip }, async () => {
+  // Without these details the same form waits for the person.
+  meddling = ROUTINE
+  await automatic()
+  await page.locator('.band .primary.large').click()
+  const waiting = await formOf('lever')
+  await panel(waiting).filter({ hasText: /questions are for you/ }).waitFor()
+  assert.deepEqual([await waiting.locator('[name=now]').inputValue(), await waiting.locator('[name=consent]').isChecked()], ['', false])
+
+  await automatic()
+  const { facts } = (await api<JobsState>('GET', '')).applicant!
+  await api('PUT', '/applicant', { facts: { ...facts, salary: '0', currentSalary: '0', startDate: '3 months', source: 'LinkedIn', privacy: true } })
+  await page.locator('.band .primary.large').click()
+  const lever = await formOf('lever')
+  await lever.waitForEvent('close')
+  const [sent] = await applications(), day = new Date(), first = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 3, day.getUTCDate())).toISOString().slice(0, 10), [year, month, date] = first.split('-')
+  assert.deepEqual([sent!.auto, sent!.answers.slice(4).map(pair => pair.answer), sent!.remarks], [true, ['0', '0', `${month}/${date}/${year}`, first, `${date}/${month}/${year}`, '90', '3 months', 'LinkedIn', 'Yes'], []])
+  await api('PUT', '/applicant', { facts })
   meddling = ''
 })
 

@@ -84,7 +84,7 @@
   const fields = await formFields.read()
   if (!fields.length) { say(t.none); if (job.unattended) void send({ type: 'drop' }); return }
   say(t.filling)
-  const [cv, answer] = await Promise.all([send({ type: 'cv' }), send({ type: 'answers', fields: fields.filter(field => field.kind !== 'cv').map(({ id, label, type, options, required }) => ({ id, label, type, options: options.slice(0, 400).map(option => option.slice(0, 500)), required })) })])
+  const [cv, answer] = await Promise.all([send({ type: 'cv' }), send({ type: 'answers', fields: fields.filter(field => field.kind !== 'cv').map(({ id, label, type, options, required, format }) => ({ id, label, type, format, options: options.slice(0, 400).map(option => option.slice(0, 500)), required })) })])
   const answers = answer?.answers ?? {}, filled = new Map(), guessed = new Set(answer?.guessed ?? [])
   const file = cv?.base64 ? new File([Uint8Array.from(atob(cv.base64), letter => letter.charCodeAt(0))], cv.name, { type: cv.type }) : null
   // The CV goes first: some forms read it and overwrite the names.
@@ -101,7 +101,8 @@
   for (let round = 0; round < 3; round++) {
     await formFields.wait(700)
     for (const field of fields) {
-      if (field.kind !== 'text' || !filled.has(field.id) || touched.has(field.id) || lettersOf(formFields.valueOf(field)) === lettersOf(filled.get(field.id))) continue
+      // The same date chosen twice in a calendar is taken away again.
+      if (field.kind !== 'text' || !filled.has(field.id) || touched.has(field.id) || (field.format === 'date' && formFields.valueOf(field)) || lettersOf(formFields.valueOf(field)) === lettersOf(filled.get(field.id))) continue
       try { if (await formFields.fill(field, answers[field.id] ?? [], file)) filled.set(field.id, formFields.valueOf(field)) } catch (error) { console.debug('Not corrected:', field.label, error) }
     }
   }

@@ -1,4 +1,4 @@
-import type { Applicant, Application, ApplicationStatus, Applied, JobNews, JobsState, Vacancy, VacancyRole, Wishes } from '../../shared/jobs.ts'
+import type { Applicant, Application, ApplicationStatus, Applied, Facts, JobNews, JobsState, Vacancy, VacancyRole, Wishes } from '../../shared/jobs.ts'
 import { contactsIn, DEFAULT_WISHES, EMPTY_FACTS, fitOf, FRESH_DAYS, isCountry, matchAll, relatedRoles, rolesOf, RULES } from '../../shared/jobs.ts'
 import type { Db } from '../db.ts'
 import { BOARDS } from './boards.ts'
@@ -112,10 +112,10 @@ export class JobStore {
       ON CONFLICT (user_id) DO UPDATE SET contacts = $2, profile = $3, facts = $4, wishes = $5, cv_name = $6, cv_file = $7, cv_text = $8, updated_at = now()`,
     [userId, JSON.stringify(about.contacts), JSON.stringify(about.profile), JSON.stringify(about.facts), JSON.stringify(about.wishes), cv.name, cv.base64, cv.text])
   }
-  /** Parts that are not given stay as they are, so two changes at the same moment do not undo each other. The same holds for every single wish. */
-  async saveAbout(userId: number, about: { [Part in 'contacts' | 'profile' | 'facts']?: Applicant[Part] | undefined } & { wishes?: { [Wish in keyof Wishes]?: Wishes[Wish] | undefined } | undefined }) {
+  /** Parts that are not given stay as they are, so two changes at the same moment do not undo each other. The same holds for every single wish and fact. */
+  async saveAbout(userId: number, about: { [Part in 'contacts' | 'profile']?: Applicant[Part] | undefined } & { facts?: { [Fact in keyof Facts]?: Facts[Fact] | undefined } | undefined } & { wishes?: { [Wish in keyof Wishes]?: Wishes[Wish] | undefined } | undefined }) {
     const part = (value: unknown) => (value === undefined ? null : JSON.stringify(value))
-    return (await this.db.query("UPDATE applicants SET contacts = coalesce($2::jsonb, contacts), profile = coalesce($3::jsonb, profile), facts = coalesce($4::jsonb, facts), wishes = wishes || coalesce($5::jsonb, '{}'), updated_at = now() WHERE user_id = $1 RETURNING user_id",
+    return (await this.db.query("UPDATE applicants SET contacts = coalesce($2::jsonb, contacts), profile = coalesce($3::jsonb, profile), facts = facts || coalesce($4::jsonb, '{}'), wishes = wishes || coalesce($5::jsonb, '{}'), updated_at = now() WHERE user_id = $1 RETURNING user_id",
       [userId, part(about.contacts), part(about.profile), part(about.facts), part(about.wishes)])).length > 0
   }
   /** `facts`: what changes in the details; `read`: everything the CV says, to recognise it later. */

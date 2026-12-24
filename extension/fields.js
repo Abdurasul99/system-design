@@ -102,7 +102,7 @@ globalThis.formFields = (() => {
         const several = Boolean(element.closest('[class*="control"]')?.querySelector('[class*="is-multi"]')) || options[0]?.closest('[role=listbox]')?.getAttribute('aria-multiselectable') === 'true'
         add({ ...base, kind: 'menu', type: options.length ? (several ? 'many' : 'one') : 'text', options: options.map(words) })
         await closeMenu(element)
-      } else add({ ...base, kind: 'text', type: element instanceof HTMLTextAreaElement ? 'long' : 'text' })
+      } else add({ ...base, kind: 'text', type: element instanceof HTMLTextAreaElement ? 'long' : 'text', format: kind === 'number' ? 'number' : kind === 'date' || /pick (?:a )?date|select (?:a )?date|[dmy]{2}[/.-][dmy]{2}/i.test(element.placeholder ?? '') ? 'date' : undefined })
     }
     return fields
   }
@@ -135,6 +135,12 @@ globalThis.formFields = (() => {
     if (place) press(place)
     focusOn(element, false)
     return Boolean(place)
+  }
+  /** The site answers 2027-03-24. A field that shows its own order gets that one. */
+  function dateFor(element, text) {
+    const [, year, month, day] = /^(\d{4})-(\d\d)-(\d\d)$/.exec(text) ?? [], order = /([dmy]+)([/.-])([dmy]+)\2([dmy]+)/i.exec(element.type === 'date' ? '' : element.placeholder)
+    if (!year || !order) return text
+    return [order[1], order[3], order[4]].map(part => ({ y: year, m: month, d: day })[part[0].toLowerCase()]).join(order[2])
   }
   async function fill(field, values, file) {
     const [value = ''] = values
@@ -176,12 +182,14 @@ globalThis.formFields = (() => {
         return wanted.length > 0
       }
       default: {
-        const text = field.element.type === 'number' ? /\d+(?:\.\d+)?/.exec(value)?.[0] : value
+        const text = field.element.type === 'number' ? /\d+(?:\.\d+)?/.exec(value)?.[0] : field.format === 'date' ? dateFor(field.element, value) : value
         if (!text || (field.element.type === 'date' && !/^\d{4}-\d\d-\d\d$/.test(text))) return false
         // The town in a Lever form counts only when it was chosen from the list under the field.
         if (field.element.matches('.location-input')) return pickPlace(field.element, text)
         type(field.element, field.element.maxLength > 0 ? text.slice(0, field.element.maxLength) : text)
         focusOn(field.element, false)
+        // A calendar writes the date again in its own way.
+        if (field.format === 'date') await wait(200)
         return true
       }
     }

@@ -195,6 +195,25 @@ test('sent once: what was sent is kept, a repeated message changes nothing, the 
   assert.deepEqual(answers, { pay: ['80,000 EUR'] })
 })
 
+test('what the person has decided once answers the form, and a page opened before the update does not take it away', async t => {
+  const { json, state } = await ready(t)
+  const { facts } = state.applicant!, save = (next: object) => json<JobsState>('PUT', '/api/jobs/applicant', { facts: { ...facts, ...next } })
+  await save({ salary: '0', currentSalary: '0', startDate: '3 months', source: 'LinkedIn', privacy: true })
+  // The older page knows nothing about the two newest details.
+  const { currentSalary, source, ...older } = (await json<JobsState>('GET', '/api/jobs')).applicant!.facts
+  assert.deepEqual([currentSalary, source], ['0', 'LinkedIn'])
+  const after = await json<JobsState>('PUT', '/api/jobs/applicant', { facts: older })
+  assert.deepEqual([after.applicant!.facts.currentSalary, after.applicant!.facts.source, after.problems.filter(({ code }) => code === 'salary' || code === 'notice')], ['0', 'LinkedIn', []])
+
+  const field = (id: string, label: string, more = {}) => ({ id, label, type: 'text', options: [], required: true, ...more }), address = `/api/jobs/vacancies/${state.matches[0]!.id}`
+  const { answers, guessed } = await json<{ answers: Record<string, string[]>; guessed: string[] }>('POST', `${address}/answers`, { alone: true, fields: [
+    field('now', 'Current salary'), field('wish', 'Expected salary', { format: 'number' }), field('start', 'When can you start?', { format: 'date' }), field('from', 'How did you hear about us?'), field('data', 'I agree to the processing of my personal data', { type: 'tick' }),
+  ] })
+  assert.match(answers.start![0]!, /^\d{4}-\d\d-\d\d$/)
+  assert.deepEqual([{ ...answers, start: [] }, guessed], [{ now: ['0'], wish: ['0'], start: [], from: ['LinkedIn'], data: ['yes'] }, []])
+  assert.deepEqual(await json('POST', `${address}/check`, { answers: [{ question: 'Current salary', answer: '0' }, { question: 'Expected salary', answer: '0' }] }), { remarks: [] })
+})
+
 test('the first page hears about today, the answers and the interviews in the order of their dates', async t => {
   const { call, json, state, db } = await ready(t)
   const since = new Date(Date.now() - 3_600_000).toISOString(), news = () => json<JobNews>('GET', `/api/jobs/news?since=${since}`)
