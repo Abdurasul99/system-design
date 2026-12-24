@@ -59,6 +59,16 @@ function filledIn(messages: { content: unknown }[]) {
   return questions.map(({ n, question, options }) => ({ n, ...(/programming languages/.test(question) ? { answer: ['JavaScript, TypeScript'], quote: 'JavaScript, TypeScript' } : { answer: /leave this/i.test(question) ? [] : [options?.[0] ?? 'I build Node.js services and want to work on yours.'], quote: '' }) }))
 }
 
+/** The interviewer of a coding problem finds the fact that shares the most words with the question. */
+function interviewer(messages: { content: unknown }[]) {
+  const content = messages[0]!.content, text = typeof content === 'string' ? content : (content as { text: string }[]).map(part => part.text).join('')
+  const question = /<question>\n([\s\S]*)\n<\/question>/.exec(text)![1]!, facts = /<facts>\n([\s\S]*)\n<\/facts>/.exec(text)![1]!.split('\n')
+  if (/hash map|хеш/i.test(question)) return { about: 'solution', facts: [], answer: '' }
+  if (/weather|погод/i.test(question)) return { about: 'other', facts: [], answer: '' }
+  const found = facts.findIndex(fact => (/long|длин/i.test(question) ? /How long/ : /zero|нул/i.test(question) ? /zero/ : /empty|пуст/i.test(question) ? /empty/ : /^never$/).test(fact))
+  return { about: 'task', facts: found < 0 ? [] : [found + 1], answer: found < 0 ? 'Assume whatever is simplest.' : '' }
+}
+
 type Block = { type: string; text?: string; name?: string; id?: string; input?: unknown }
 const says = (text: string): Block[] => [{ type: 'text', text }]
 const calls = (name: string, input: unknown): Block[] => [{ type: 'tool_use', id: 'c1', name, input }]
@@ -89,7 +99,7 @@ const simulated = { beta: { messages: { stream(params: { system: string; message
         : system.includes('research dossier') ? says(JSON.stringify(FOUND)) : system.includes('prepare a candidate') ? says(JSON.stringify(GUIDE_INPUT)) : system.includes('grade a mock') ? says(JSON.stringify(CARD))
           : system.includes('checks one stage of a system design answer') ? says(JSON.stringify(DESIGN_REVIEW))
           : system.includes('reads a prepared answer') ? says(JSON.stringify(STORY_REVIEW)) : system.includes('remember real events') ? says(JSON.stringify({ ideas: STORY_IDEAS }))
-          : system.includes('job application') ? says(JSON.stringify({ answers: filledIn(params.messages) })) : system.includes('copy facts from a CV') ? says(JSON.stringify(CV_FACTS))
+          : system.includes('interviewer in a coding interview') ? says(JSON.stringify(interviewer(params.messages))) : system.includes('job application') ? says(JSON.stringify({ answers: filledIn(params.messages) })) : system.includes('copy facts from a CV') ? says(JSON.stringify(CV_FACTS))
           : system.includes('study assistant') ? assistant(params.messages) : says('How many **users** do you expect? `1000` or more?')
       const drawing = content.find(block => block.name === 'draw_system')?.input as SceneInput | undefined
       if (drawing) {
@@ -168,7 +178,13 @@ export async function settled(page: Page) {
   await page.waitForFunction(() => (window as unknown as { running: number }).running === 0)
 }
 
-export async function editor(page: Page) { await page.locator('.cm-content').waitFor() }
+/** A problem opens with the questions; the editor is its last step. */
+export async function editor(page: Page) {
+  await page.locator('.solve-steps, .cm-content').first().waitFor()
+  const code = page.locator('.solve-steps button').nth(3)
+  if (await code.count() && await code.getAttribute('aria-current') === null) await code.click()
+  await page.locator('.cm-content').waitFor()
+}
 /** Replaces everything in the editor at once, as if pasted, and runs the tests. */
 export async function solve(page: Page, code: string, language: 'JavaScript' | 'Python' = 'JavaScript') {
   await editor(page)

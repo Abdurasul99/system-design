@@ -5,8 +5,6 @@ export interface Sources { cv: string; /** What the vacancy says about the compa
 
 const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen']
 const NUMBER = /(?<![\d.,])\d{1,15}(?:[.,]\d{1,15}){0,6}/g
-/** No answer to a question is longer than this, and a cover letter is much shorter. */
-const MOST = 8000
 const plainNumber = (text: string) => text.replace(/,(?=\d{3}(?!\d))/g, '').replace(',', '.')
 /** "10k" and "10,000" are the same number. */
 const numbersIn = (text: string) => new Set([...text.matchAll(/(?<![\d.,])(\d{1,15}(?:[.,]\d{1,15}){0,6})(\s?[kK]\b)?/g)].flatMap(([, digits, thousand]) => (thousand ? [plainNumber(digits!), String(Number(plainNumber(digits!)) * 1000)] : [plainNumber(digits!)])))
@@ -26,8 +24,8 @@ const EVERYDAY = new Set(['Git', 'Agile', 'Testing', 'Data structures', 'Distrib
 
 /** Everything in the text that neither the CV nor the vacancy confirms, in the words of the text. */
 export function unproven(raw: string, { cv, vacancy, skills, years }: Sources): string[] {
-  // A page may put anything into a field, so the length is limited and every pattern below runs in linear time.
-  const text = raw.slice(0, MOST).replace(/[^\S\n]+/g, ' ')
+  // A page may put anything into a field. The text is never cut, or a claim could hide at its end; the routes limit its length and every pattern below runs in linear time.
+  const text = raw.replace(/[^\S\n]+/g, ' ')
   const found = new Set<string>()
   const known = new Set([...skillsIn(cv), ...skills, ...EVERYDAY]), numbers = numbersIn(`${cv}\n${vacancy}`), words = wordsIn(`${cv}\n${vacancy}`)
   for (const sentence of sentencesIn(text)) {
@@ -42,7 +40,7 @@ export function unproven(raw: string, { cv, vacancy, skills, years }: Sources): 
     // An employer that nobody has heard of. The words may stand in another order than in the CV.
     for (const [, name] of sentence.matchAll(/\b(?:at|joined)\s+((?:[A-Z][\w&'’-]*)(?:\s+[A-Z][\w&'’-]*)*)/g)) if ([...wordsIn(name!.replace(/['’]s\b/g, ''))].some(word => word.length > 2 && !words.has(word))) found.add(name!)
   }
-  for (const [gap] of text.matchAll(/\[[^\]\n]{2,40}\]|\{\{[^}]*\}\}|lorem ipsum|\bas an ai (?:language )?(?:model|assistant)\b/gi)) found.add(gap)
+  for (const [gap] of text.matchAll(/\[[^\]\n]{2,40}\]|\{\{[^{}]{0,200}\}\}|lorem ipsum|\bas an ai (?:language )?(?:model|assistant)\b/gi)) found.add(gap)
   if (/\b(?:ph\.?\s?d|doctorate)\b/i.test(text) && !/\b(?:ph\.?\s?d|doctorate)\b/i.test(cv)) found.add('PhD')
   return [...found]
 }

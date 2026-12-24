@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import type { CodeNote, Note, NoteState } from '../../src/shared/notes.ts'
 import { setup } from '../helpers.ts'
 
-const body = (python: string): CodeNote => ({ language: 'python', python, javascript: '' })
+const body = (python: string): Pick<CodeNote, 'language' | 'python' | 'javascript'> => ({ language: 'python', python, javascript: '' })
 const days = (date: string | null) => Math.round((Date.parse(date!) - Date.now()) / 86_400_000)
 
 test('a solution is stored, changed and removed', async t => {

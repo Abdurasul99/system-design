@@ -171,7 +171,7 @@ async function record(checked: Checked[], seconds: number, round: Round, notes: 
   for (const { problem, outcome } of checked) {
     const path = `/notes/code/${problem.id}`, old = notes.find(note => note.key === problem.id)
     // A solution that worked before is not replaced by one that does not.
-    if (outcome.passed || progressOf(old) !== 'solved') await api('PUT', path, { language: round.language, python: old?.body.python ?? '', javascript: old?.body.javascript ?? '', ...round.code[problem.id] })
+    if (outcome.passed || progressOf(old) !== 'solved') await api('PUT', path, { ...old?.body, step: 'code', language: round.language, python: old?.body.python ?? '', javascript: old?.body.javascript ?? '', ...round.code[problem.id] })
     await api('POST', `${path}/review`, { success: outcome.passed })
   }
   const body: RoundNote = { seconds, results: checked.map(({ problem, outcome, cases }) => ({ id: problem.id, passed: outcome.results.filter(entry => entry.ok).length, total: cases.length })) }

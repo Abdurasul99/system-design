@@ -70,6 +70,9 @@ async function start() {
     coding: [
       ['problems', 'practice'],
       ['a problem', 'practice/code/word-ladder', async page => { await editor(page); for (let hint = 0; hint < 3; hint++) await page.locator('.solve-task > button').click(); for (const summary of await page.locator('.solve-task summary').all()) await summary.click() }],
+      ['questions to the interviewer', 'practice/code/meeting-rooms', async page => { const input = page.locator('.talk-form input'); await input.fill(`How long is it? ${'x'.repeat(90)}`); await page.keyboard.press('Enter'); await page.locator('.talk dd').first().waitFor(); await input.fill('A hash map?'); await page.keyboard.press('Enter'); await page.locator('.talk-aside').waitFor() }],
+      ['the plan', 'practice/code/network-delay', async page => { await page.locator('.solve-steps button').nth(1).click(); await page.locator('.interview textarea').fill(`1. ${'x'.repeat(90)}`); await page.locator('.interview summary').click() }],
+      ['time and memory', 'practice/code/k-closest', async page => { await page.locator('.solve-steps button').nth(2).click(); await page.locator('.cost-pick button').nth(3).click(); await page.locator('.cost-pick').nth(1).locator('input').fill('O(n · k)') }],
       ['a wrong answer', 'practice/code/valid-sudoku', async page => { await solve(page, 'function isValidSudoku(board) { console.log("x".repeat(300)); return board }'); await page.locator('.verdict.bad').waitFor() }],
       ['wrong calls', 'practice/code/lru-cache', async page => { await solve(page, 'class LRUCache { get() { return 5 } put() {} }'); await page.locator('.verdict.bad').waitFor() }],
       ['a solved problem', 'practice/code/jump-game', async page => { await solve(page, problemById('jump-game')!.js); await page.locator('.solved > p b').waitFor() }],

@@ -16,6 +16,9 @@ export interface Stepper {
 /** Opens the assistant with a question about what is on the screen. Null inside the assistant itself. */
 export const AskContext = createContext<((question: string, about: string) => void) | null>(null)
 
+/** Says for how many more minutes the assistant stays closed; 0 opens it. A coding problem uses it: first you think on your own. */
+export const AiLockContext = createContext<(minutes: number) => void>(() => {})
+
 const MAIN = { pause: 'Пауза|Pause|일시 정지', play: 'Запустить|Play|재생', next: 'Дальше|Next|다음', again: 'Повторить|Replay|다시 보기', wait: 'Рисую дальше…|Still drawing…|계속 그리는 중…' }
 
 export function useStepper(count: number, stepMs: number): Stepper {

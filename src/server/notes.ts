@@ -7,6 +7,8 @@ import { nextReview } from '../shared/plan.ts'
 import { PARTS, storySchema } from '../shared/story.ts'
 import { LANGS, type Account } from '../shared/types.ts'
 import { designById } from '../web/content/designs/index.ts'
+import { problemById } from '../web/content/problems/index.ts'
+import { clarify, clarifyAlone } from './ai/clarify.ts'
 import type { Ai } from './ai/client.ts'
 import { reviewDesign } from './ai/designs.ts'
 import { reviewStory, storyIdeas } from './ai/stories.ts'
@@ -64,8 +66,23 @@ export function noteRoutes(app: Hono<{ Variables: { account: Account } }>, { db,
     return gone.length ? c.json({ ok: true }) : c.json({ error: 'not_found' }, 404)
   })
 
-  // ---- System design ----
+  // ---- Coding ----
   const lang = z.enum(LANGS)
+  app.post('/api/code/clarify', async c => {
+    const body = z.object({ id: z.string(), question: z.string().max(500), lang }).parse(await c.req.json())
+    const problem = problemById(body.id), question = body.question.trim()
+    if (!problem) return c.json({ error: 'not_found' }, 404)
+    if (!question) return c.json({ error: 'empty_answer' }, 409)
+    try { return c.json(await clarify(ai.for(c.var.account), problem, question, body.lang, c.req.raw.signal)) } catch (error) {
+      // The usual questions are answered without an AI too.
+      const alone = clarifyAlone(problem, question, body.lang)
+      if (alone) return c.json(alone)
+      const failure = aiFailure(error)
+      return c.json(failure.body, failure.status)
+    }
+  })
+
+  // ---- System design ----
   app.post('/api/designs/review', async c => {
     const body = z.object({ id: z.string(), stage: z.enum(STAGES), answer: z.string().max(6000), lang }).parse(await c.req.json())
     const design = designById(body.id)

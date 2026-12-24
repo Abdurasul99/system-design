@@ -5,7 +5,18 @@ import { storySchema } from './story.ts'
 
 const text = (most: number) => z.string().max(most)
 
-export const codeSchema = z.object({ language: z.enum(['python', 'javascript']), python: text(20_000).default(''), javascript: text(20_000).default('') })
+/** The parts of a coding interview. */
+export const CODE_STEPS = ['ask', 'plan', 'cost', 'code'] as const
+export const codeSchema = z.object({
+  language: z.enum(['python', 'javascript']), python: text(20_000).default(''), javascript: text(20_000).default(''),
+  /** Solutions from before the steps existed open with the code. */
+  step: z.enum(CODE_STEPS).default('code'),
+  /** Questions to the interviewer with their answers. `facts`: which of the questions worth asking were met. */
+  asked: z.array(z.object({ q: text(500), a: text(2500), facts: z.array(z.number().int().min(0).max(20)).max(10).default([]) })).max(40).default([]),
+  plan: text(6000).default(''), time: text(60).default(''), memory: text(60).default(''),
+  /** Which repetition the questions and the plan belong to: `reviewedAt` of the time before, empty for the first one */
+  attempt: text(40).default(''),
+})
 export type CodeNote = z.infer<typeof codeSchema>
 
 /** A prepared answer, for example "tell me about yourself" */

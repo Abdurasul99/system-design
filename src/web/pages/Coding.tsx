@@ -1,11 +1,13 @@
 import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
+import type { Clock } from '../code/focus.ts'
 import { isDue, progressOf, type CodeNote, type Note } from '../../shared/notes.ts'
 import type { Question } from '../../shared/types.ts'
 import { api, errorCode, useApi } from '../api.ts'
 import { LANGUAGES, starter, type Case, type Language, type Problem } from '../code/problem.ts'
 import { run, type Outcome } from '../code/run.ts'
-import { AskContext } from '../components/players.tsx'
-import { LEVEL, Timer } from '../components/practice.tsx'
+import { CostStep, inMinutes, LOCK_NOTE, MyPlan, Plan, Questions, SolveClock, STEP_NAMES } from '../components/Interview.tsx'
+import { AiLockContext, AskContext } from '../components/players.tsx'
+import { LEVEL } from '../components/practice.tsx'
 import { Cost, Input, Verdict, written } from '../components/verdict.tsx'
 import { Company, Explain, formatDate, Icon, Missing, Notice } from '../components/ui.tsx'
 import { groupOf, GROUPS, problemById, PROBLEMS } from '../content/problems/index.ts'
@@ -15,6 +17,7 @@ import { ROUND_MINUTES, secondsLeft } from '../code/round.ts'
 import RoundPage, { left, roundNow } from './Round.tsx'
 
 const Editor = lazy(() => import('../components/Editor.tsx'))
+const HintSketch = lazy(() => import('../components/HintSketch.tsx'))
 
 type Notes = Note<CodeNote>[]
 
@@ -102,11 +105,24 @@ const GOAL_MINUTES = { Easy: 15, Medium: 25, Hard: 40 }
 
 function Workplace({ problem, question, notes }: { problem: Problem; question: string | null; notes: Notes }) {
   const { t, lang } = useT()
-  const ask = useContext(AskContext)
-  const { note, body: code, latest, change, review: reviewNote } = useNote('code', problem.id, notes.find(entry => entry.key === problem.id), old => ({
-    // The language of the last solution is probably the language of the next one.
-    language: old?.language ?? notes[0]?.body.language ?? 'python', python: old?.python || starter(problem, 'python'), javascript: old?.javascript || starter(problem, 'javascript'),
-  }))
+  const ask = useContext(AskContext), lockAi = useContext(AiLockContext)
+  const stored = notes.find(entry => entry.key === problem.id)
+  const { note, body: code, latest, change, review: reviewNote } = useNote('code', problem.id, stored, old => {
+    // A repetition begins like an interview again: with questions, a plan and a new clock.
+    const attempt = isDue(stored) ? stored!.reviewedAt ?? '' : old?.attempt ?? '', again = old?.attempt !== attempt
+    return {
+      // The language of the last solution is probably the language of the next one.
+      language: old?.language ?? notes[0]?.body.language ?? 'python', python: old?.python || starter(problem, 'python'), javascript: old?.javascript || starter(problem, 'javascript'),
+      ...(old && !again ? { step: old.step, asked: old.asked, plan: old.plan, time: old.time, memory: old.memory } : { step: 'ask', asked: [], plan: '', time: '', memory: '' }), attempt,
+    }
+  })
+  /** Solved or given up earlier and not due yet: nothing is measured and the AI is open. */
+  const [idle] = useState(() => Boolean(stored?.reviewedAt) && !isDue(stored))
+  const [over, setOver] = useState<Clock['over']>(null)
+  const [aiIn, setAiIn] = useState(0)
+  useEffect(() => { lockAi(aiIn); return () => lockAi(0) }, [aiIn, lockAi])
+  const { step } = code
+  const edit = (part: Partial<CodeNote>) => change({ ...latest.current, ...part })
   const [version, setVersion] = useState(0)
   const [hints, setHints] = useState(0)
   const [looked, setLooked] = useState(false)
@@ -144,11 +160,13 @@ function Workplace({ problem, question, notes }: { problem: Problem; question: s
     setState('idle')
     setOutcome({ of, cases, language })
     requestAnimationFrame(() => result.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+    if (of.passed) setOver('solved')
     if (of.passed && !counted.current) { counted.current = true; await review(!looked) }
   }
   function look() {
     if (looked) return
     setLooked(true)
+    setOver('looked')
     if (!counted.current) { counted.current = true; void review(false) }
   }
   const about = `${problem.title}\n${t(problem.text)}\n\n${language}:\n${code[language]}`.slice(0, 1900)
@@ -156,7 +174,7 @@ function Workplace({ problem, question, notes }: { problem: Problem; question: s
   return (
     <>
       <a className="back" href={question ? `#/questions/${question}` : '#/practice/code'}>← {question ? t('К вопросу|Back to the question|질문으로') : t('Все задачи|All problems|모든 문제')}</a>
-      <div className="title-row"><h1>{problem.title}</h1><Timer minutes={GOAL_MINUTES[problem.level]} /></div>
+      <div className="title-row"><h1>{problem.title}</h1><SolveClock id={problem.id} attempt={code.attempt} over={over} idle={idle} goal={GOAL_MINUTES[problem.level]} onLeft={setAiIn} /></div>
       <div className="solve">
         <div className="solve-task">
           <p className="meta"><span className={`grade ${problem.level.toLowerCase()}`}>{t(LEVEL[problem.level])}</span>{companies.map(name => <Company key={name} name={name} />)}</p>
@@ -168,7 +186,7 @@ function Workplace({ problem, question, notes }: { problem: Problem; question: s
             </div>
           ))}
           <h2>{t('Подсказки|Hints|힌트')}</h2>
-          {problem.hints.slice(0, hints).map((hint, index) => <p key={index} className="hint"><b>{index + 1}</b>{t(hint)}</p>)}
+          {problem.hints.slice(0, hints).map((hint, index) => <div key={index} className="hint"><b>{index + 1}</b><p>{t(hint)}</p><Suspense fallback={<div className="sketch" />}><HintSketch problem={problem} hint={index} /></Suspense></div>)}
           {hints < 3
             ? <button className="secondary" onClick={() => setHints(hints + 1)}>{hints === 0 ? t('Дай подсказку|Give me a hint|힌트 주기') : t(`Ещё подсказка (${3 - hints})|One more hint (${3 - hints})|힌트 더 보기 (${3 - hints})`)}</button>
             : <p className="muted">{t('Это вся идея. Попробуй записать её кодом.|That is the whole idea. Try to write it as code.|이것이 전체 아이디어입니다. 코드로 써 보세요.')}</p>}
@@ -181,6 +199,14 @@ function Workplace({ problem, question, notes }: { problem: Problem; question: s
           </details>
         </div>
         <div className="solve-code">
+          <nav className="steps solve-steps" aria-label={t('Шаги интервью|Steps of the interview|면접 단계')}>
+            {STEP_NAMES.map(([id, label], index) => <button key={id} aria-current={id === step ? 'step' : undefined} className={index < STEP_NAMES.findIndex(([known]) => known === step) ? 'past' : ''} onClick={() => edit({ step: id })}><i>{index + 1}</i><span>{t(label)}</span></button>)}
+          </nav>
+          {step === 'ask' && <Questions problem={problem} code={code} onChange={edit} onStep={next => edit({ step: next })} />}
+          {step === 'plan' && <Plan problem={problem} code={code} onChange={edit} onStep={next => edit({ step: next })} />}
+          {step === 'cost' && <CostStep problem={problem} code={code} onChange={edit} onStep={next => edit({ step: next })} />}
+          {step === 'code' && <>
+          <MyPlan code={code} />
           <div className="solve-bar">
             <div className="chips" role="group" aria-label={t('Язык|Language|언어')}>{LANGUAGES.map(entry => <button key={entry.id} aria-pressed={entry.id === language} disabled={state !== 'idle'} onClick={() => { change({ ...latest.current, language: entry.id }); setOutcome(null) }}>{entry.name}</button>)}</div>
             <button className="link" disabled={state !== 'idle' || code[language] === starter(problem, language)} onClick={() => { change({ ...latest.current, [language]: starter(problem, language) }); setVersion(version + 1); setOutcome(null) }}>{t('Начать заново|Start over|처음부터')}</button>
@@ -190,6 +216,7 @@ function Workplace({ problem, question, notes }: { problem: Problem; question: s
           </Suspense>
           <div className="links">
             <button className="primary" disabled={state !== 'idle'} onClick={() => void check()}><Icon name="play" />{state === 'idle' ? t('Проверить|Run the tests|테스트 실행') : t('Проверяю…|Running…|실행 중…')}</button>
+            {aiIn > 0 && <button className="secondary" disabled title={t(LOCK_NOTE)}><Icon name="spark" />{t(inMinutes(aiIn))}</button>}
             {ask && <button className="secondary" onClick={() => ask(t('Посмотри моё решение: верное ли направление и где слабое место? Готовый код не пиши, дай подсказку.|Look at my solution: is the direction right and where is the weak spot? Do not write the code, give me a hint.|내 풀이를 봐 주세요. 방향이 맞나요, 약한 부분은 어디인가요? 코드를 쓰지 말고 힌트만 주세요.'), about)}><Icon name="spark" />{t('Спросить ИИ|Ask AI|AI에게 질문')}</button>}
             <span className="muted">{t('Ctrl+Enter: проверить. Esc, затем Tab: выйти из редактора.|Ctrl+Enter runs the tests. Esc, then Tab leaves the editor.|Ctrl+Enter로 실행, Esc 다음 Tab으로 편집기에서 나갑니다.')}</span>
           </div>
@@ -199,6 +226,7 @@ function Workplace({ problem, question, notes }: { problem: Problem; question: s
             {outcome?.of.passed && (
               <div className="solved">
                 <h2>{looked ? t('Все тесты пройдены|All tests passed|모든 테스트 통과') : t('Решил сам, все тесты пройдены|Solved on your own, all tests passed|직접 풀었고 모든 테스트를 통과했습니다')}</h2>
+                {(code.time || code.memory) && <p>{t('Твоя оценка|Your estimate|내 예상')}: {t('время|time|시간')} <b>{code.time || '?'}</b>, {t('память|memory|메모리')} <b>{code.memory || '?'}</b></p>}
                 <p>{t('Теперь скажи вслух, сколько времени и памяти нужно твоему решению, и сравни.|Now say out loud how much time and memory your solution takes, and compare.|이제 풀이의 시간과 메모리를 소리 내어 말하고 비교해 보세요.')}</p>
                 <Cost problem={problem} />
                 {note?.dueAt && <p>{t('Повторим|We will repeat it on|복습 날짜')}: <b>{formatDate(note.dueAt, lang)}</b></p>}
@@ -206,6 +234,7 @@ function Workplace({ problem, question, notes }: { problem: Problem; question: s
               </div>
             )}
           </div>
+          </>}
           <Notice code={failure} />
         </div>
       </div>

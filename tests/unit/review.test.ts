@@ -77,13 +77,21 @@ describe('a text of the AI against the CV', () => {
     const letter = 'At Example Robots I built a Node.js backend with MQTT parsing and PostgreSQL that handled 495 messages per second with 0.3–0.5 s lag. Earlier, at Sample Mobile, I wrote PHP forms for 10k requests per day. I have 3 years of experience. I would like to help Example Rail move 5 million people, and I have not used Kubernetes in production yet.'
     assert.deepEqual(unproven(letter, sources), [])
   })
+  test('a claim at the end of a very long text is found too', () => {
+    const words = 'I like clear interfaces and calm releases. '.repeat(400)
+    assert.deepEqual(reviewAnswers([{ question: 'Why us?', answer: `${words}I have 19 years of experience with COBOL.` }], person, london).map(remark => remark.code), ['claim'])
+  })
   test('a text made to keep the server busy is checked in a moment', () => {
-    const started = performance.now()
     for (const part of ['1', '1,', '1.', 'a', 'a ', ' ', '/', 'I ', 'at A ', 'at Aa', '[', '{{', 'and I ', '. ', 'years ', 'x.net/', '+', 'a.']) {
-      const text = part.repeat(Math.ceil(20_000 / part.length))
-      reviewAnswers([{ question: 'Why us?', answer: text }, { question: 'LinkedIn', answer: `linkedin.com${text}` }, { question: 'Expected salary', answer: text }, { question: 'Location', answer: text }], person, london)
+      // How the time grows says more than the time itself: another program may be busy too. Four times the text takes 4 times as long, or 16 times with a slow pattern.
+      const least = (size: number) => Math.min(...[1, 2, 3].map(() => {
+        const text = part.repeat(Math.ceil(size / part.length)), started = performance.now()
+        reviewAnswers([{ question: 'Why us?', answer: text }, { question: 'LinkedIn', answer: `linkedin.com${text}` }, { question: 'Expected salary', answer: text }, { question: 'Location', answer: text }], person, london)
+        return performance.now() - started
+      }))
+      const [short, long] = [least(5000), least(20_000)]
+      assert.ok(long < 60 || long / short < 9, `${JSON.stringify(part)}: ${short.toFixed(1)} ms, then ${long.toFixed(1)} ms`)
     }
-    assert.ok(performance.now() - started < 1500, String(performance.now() - started))
   })
   for (const [name, text, found] of [
     ['a number', 'I raised the throughput to 2,000 messages per second.', ['2,000']], ['a technology of the vacancy', 'I run Kubernetes clusters every day.', ['Kubernetes']], ['more years', 'I have five years of backend experience.', ['five years']],
