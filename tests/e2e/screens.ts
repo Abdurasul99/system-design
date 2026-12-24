@@ -45,6 +45,7 @@ async function start() {
   for (const key of ['story/s-0000000a', 'answer/about-me']) await post('POST', `/api/notes/${key}/review`, { success: false })
   await post('PUT', '/api/notes/design/url-shortener', { answers: { clarify: `A long word ${'x'.repeat(90)}` }, ticked: ['clarify:0', 'numbers:1'], shown: ['clarify', 'numbers', 'contract', 'scheme', 'deep'], score: 74 })
   await post('POST', '/api/notes/design/url-shortener/review', { success: true })
+  await post('PUT', '/api/notes/round/r-0000000a', { seconds: 1500, results: [{ id: 'two-sum', passed: 6, total: 6 }, { id: 'longest-unique-substring', passed: 1, total: 4 }] })
   await post('PUT', '/api/notes/design/chat', { ticked: ['clarify:0', 'clarify:1', 'clarify:2'], shown: ['clarify'] })
   await site.db.query("UPDATE notes SET due_at = now() - interval '1 hour'")
   const byHand = await post('POST', '/api/jobs/applications', { company: 'A company with a very long name and averyverylongunbreakablewordinsideit', title: 'Senior Backend Engineer, Payments and Platform Infrastructure (Remote)' })
@@ -73,6 +74,11 @@ async function start() {
       ['wrong calls', 'practice/code/lru-cache', async page => { await solve(page, 'class LRUCache { get() { return 5 } put() {} }'); await page.locator('.verdict.bad').waitFor() }],
       ['a solved problem', 'practice/code/jump-game', async page => { await solve(page, problemById('jump-game')!.js); await page.locator('.solved > p b').waitFor() }],
       ['missing problem', 'practice/code/nothing'],
+      ['the rules of a round', 'practice/code/round'],
+      // The same round for every size: only the browser knows about it.
+      ['a round', 'practice/code/round', async page => { await pretendRound(page, 5); await solve(page, 'let x'); await page.locator('.verdict.bad').waitFor(); await page.getByRole('button', { name: /Закончить раунд|Finish the round|라운드 끝내기/ }).click() }],
+      ['a round to go back to', 'practice/code', page => pretendRound(page, 41)],
+      ['the result of a round', 'practice/code/round', async page => { await page.route('**/api/notes/**', route => (route.request().method() === 'GET' ? route.fallback() : route.fulfill({ json: {} }))); await pretendRound(page, 50); await page.locator('.round-result').waitFor(); await page.unroute('**/api/notes/**'); await page.evaluate(() => Object.keys(localStorage).filter(name => name.endsWith('-round')).forEach(name => localStorage.removeItem(name))) }],
     ],
     design: [
       ['problems', 'practice/design'],
@@ -128,6 +134,15 @@ async function start() {
       ['no case', 'learn/cases', page => page.locator('input[type=search]').fill('zzzz')], ['glossary', 'learn/glossary'],
     ],
   }
+}
+
+async function pretendRound(page: Page, minutes: number) {
+  await page.evaluate(async minutes => {
+    const { id } = await (await fetch('/api/me')).json() as { id: number }
+    localStorage.setItem(`lab-${id}-round`, JSON.stringify({ startedAt: new Date(Date.now() - minutes * 60_000).toISOString(), problems: ['lru-cache', 'word-ladder'], language: 'javascript', code: {} }))
+  }, minutes)
+  await page.reload()
+  await page.locator('main h1').first().waitFor()
 }
 
 /** Runs inside the page. */

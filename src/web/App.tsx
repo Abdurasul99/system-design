@@ -77,9 +77,9 @@ export function App() {
   }, [])
   useEffect(load, [load])
 
-  // Not in a mock interview: there you answer on your own.
+  // Not in a mock interview and not in a practice round: there you answer on your own.
   const interview = page === 'practice' && /^\d+$/.test(item ?? '')
-  const helper = me !== null && !interview
+  const helper = me !== null && !interview && !(page === 'practice' && detail === 'round')
   // On a phone and as a studio the assistant covers the page, so nothing behind it may take the focus or scroll.
   const covered = helper && (chat === 'studio' || (chat === 'small' && phone))
   useEffect(() => { document.documentElement.classList.toggle('covered', covered) }, [covered])

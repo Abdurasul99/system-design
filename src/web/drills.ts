@@ -8,9 +8,11 @@ import { PROBLEM_OF } from './content/problems/links.ts'
 
 const CODE_MINUTES = { Easy: 15, Medium: 25, Hard: 40 }
 const DESIGN_MINUTES = 45, STORY_MINUTES = 20
+/** A round is not repeated itself: its problems are, and they have notes of their own. */
+type Practised = Exclude<NoteKind, 'round'>
 /** One more time: the problem again, a design without looking, a story aloud. */
-const AGAIN: Record<NoteKind, number> = { code: 15, design: 20, story: 5, answer: 5 }
-const CATEGORY: Record<NoteKind, Category> = { code: 'coding', design: 'system_design', story: 'behavioral', answer: 'behavioral' }
+const AGAIN: Record<Practised, number> = { code: 15, design: 20, story: 5, answer: 5 }
+const CATEGORY: Record<Practised, Category> = { code: 'coding', design: 'system_design', story: 'behavioral', answer: 'behavioral' }
 
 const statusOf = (note: NoteState | undefined): ProgressStatus => (!note?.reviewedAt ? 'new' : note.streak > 1 ? 'ready' : 'learning')
 
@@ -32,6 +34,7 @@ export function drillsOf(notes: NoteState[]): { drills: NewDrill[]; past: PastDr
 
   const titles = new Map([...[...code, ...design].map((drill): [string, NewDrill] => [drill.id, drill]), ...ANSWER_DRILLS.map(([id, title]): [string, { title: string }] => [`answer:${id}`, { title }])])
   const past = notes.flatMap((note): PastDrill[] => {
+    if (note.kind === 'round') return []
     const id = `${note.kind}:${note.key}`, drill = titles.get(id), title = note.kind === 'story' ? note.title || 'Моя история|My story|내 이야기' : drill?.title
     // Notes of tasks that the trainer no longer has.
     if (title === undefined) return []

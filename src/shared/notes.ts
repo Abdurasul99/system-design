@@ -11,7 +11,14 @@ export type CodeNote = z.infer<typeof codeSchema>
 /** A prepared answer, for example "tell me about yourself" */
 export const answerSchema = z.object({ text: text(6000).default('') })
 
-export const NOTES = { code: codeSchema, design: designSchema, story: storySchema, answer: answerSchema } as const
+/** A finished practice round: the tests every problem has passed */
+export const roundSchema = z.object({
+  seconds: z.number().int().min(0).max(24 * 3600),
+  results: z.array(z.object({ id: z.string().regex(/^[a-z0-9-]{1,60}$/), passed: z.number().int().min(0).max(100), total: z.number().int().min(1).max(100) })).min(1).max(4),
+})
+export type RoundNote = z.infer<typeof roundSchema>
+
+export const NOTES = { code: codeSchema, design: designSchema, story: storySchema, answer: answerSchema, round: roundSchema } as const
 export type NoteKind = keyof typeof NOTES
 export type NoteBody<Kind extends NoteKind> = z.infer<(typeof NOTES)[Kind]>
 export interface Note<Body> {

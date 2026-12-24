@@ -78,3 +78,11 @@ test('the plan of the day gets what was practised, without the texts', async t =
   assert.ok(states[2]!.dueAt && states[2]!.reviewedAt)
   assert.ok(!JSON.stringify(states).includes('secret'))
 })
+
+test('a finished round is kept; a damaged one is refused', async t => {
+  const { json, call } = await setup(t)
+  const round = { seconds: 1500, results: [{ id: 'two-sum', passed: 6, total: 6 }, { id: 'trie', passed: 1, total: 4 }] }
+  await json('PUT', '/api/notes/round/r-0000000a', round)
+  assert.deepEqual((await json<Note<unknown>[]>('GET', '/api/notes/round')).map(note => note.body), [round])
+  for (const wrong of [{ ...round, seconds: -1 }, { ...round, results: [] }, { ...round, results: [{ id: '<b>', passed: 1, total: 1 }] }]) assert.equal((await call('PUT', '/api/notes/round/r-0000000b', wrong)).status, 400)
+})
