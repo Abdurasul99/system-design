@@ -39,11 +39,16 @@ export function fakeClient(replies: (Reply | Error)[]) {
   return { client: client as unknown as Anthropic, requests }
 }
 
+/** The first test of a file builds the database with all migrations and questions, the others get a copy of it. */
+let ready: Promise<Blob> | undefined
+async function readyDb() {
+  ready ??= (async () => { const db = await openDb({ folder: null }); await seed(new QuestionStore(db)); const copy = await db.copy!(); await db.close(); return copy })()
+  return openDb({ folder: null, copy: await ready })
+}
 export async function setup(t?: TestContext, replies: (Reply | Error)[] = [], options: { budget?: number; login?: boolean; limitMs?: number; vacancies?: Fetch } = {}) {
-  const db = await openDb({ folder: null })
+  const db = await readyDb()
   t?.after(() => db.close())
   const store = new QuestionStore(db)
-  await seed(store)
   const fake = fakeClient(replies)
   const app = await createApp({ db, store, ai: new Ai(db, claude(), options.budget ?? 5, fake.client), requireLogin: options.login ?? false, ...(options.vacancies ? { vacancies: options.vacancies } : {}), ...(options.limitMs ? { serverless: { limitMs: options.limitMs, keepAlive: () => {} } } : {}) })
   const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>

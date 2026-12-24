@@ -50,6 +50,8 @@ export interface Application {
   /** Mistakes in what was sent */
   remarks: Remark[]
 }
+/** An application on the pages of the companies: what its vacancy asks for, next to the CV. */
+export interface Applied extends Pick<Application, 'id' | 'company' | 'title' | 'url' | 'status' | 'interviewOn' | 'appliedAt'> { have: string[]; lack: string[] }
 /**
  * What is wrong with an answer: an empty salary, a contact or a place that is not the person's, a permit against the details,
  * something the CV does not say, a text in another language, a technology in the title that the CV does not name.

@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { countPatterns, PATTERNS } from '../../shared/patterns.ts'
 import type { CompanyBrief, CompanySummary, Question, Target } from '../../shared/types.ts'
+import type { Applied } from '../../shared/jobs.ts'
 import { useApi } from '../api.ts'
+import { MyApplications, MyCompanies, StartWith } from '../components/Applied.tsx'
 import { formatDate, Icon, Logo, Notice, Pass } from '../components/ui.tsx'
 import { CASES } from '../content/catalog.ts'
 import { directory } from '../content/companies.js'
@@ -39,7 +41,8 @@ export function CompanyFinder({ onPick }: { onPick?: (name: string) => void }) {
   // Nothing is shown before the companies have arrived: the cards would change places under the finger.
   const list = companies.data || companies.error ? companyList(companies.data ?? []) : []
   const found = findCompanies(list, text)
-  const known = found.filter(entry => entry.stored || entry.cases), others = found.filter(entry => !entry.stored && !entry.cases)
+  // On the first visit any of them can be chosen; later a card is only for a company with questions.
+  const known = found.filter(entry => entry.stored || (onPick && entry.cases)), worked = onPick ? [] : found.filter(entry => !entry.stored && entry.cases), others = found.filter(entry => !entry.stored && !entry.cases)
   const exact = list.length === 0 || list.some(entry => entry.name.toLowerCase() === text.trim().toLowerCase())
   const choose = (name: string) => { if (onPick) onPick(name); else location.hash = `#/companies/${encodeURIComponent(name)}` }
   const wrap = (name: string, className: string, content: React.ReactNode) => (onPick
@@ -51,6 +54,7 @@ export function CompanyFinder({ onPick }: { onPick?: (name: string) => void }) {
         onChange={event => { setText(event.target.value); setAll(false) }} onKeyDown={event => { if (event.key !== 'Enter') return; event.preventDefault(); const name = found[0]?.name ?? text.trim(); if (text.trim() && list.length) choose(name) }} /></label>
       <Notice code={companies.error} />
       {text.trim() && !exact && wrap(text.trim(), 'unknown-company', <><Icon name="spark" /><span><b>{text.trim()}</b> {onPick ? t('выбрать эту компанию|choose this company|이 회사 선택') : t('нет в списке: ИИ поищет вопросы в интернете|is not in the list: the AI will search for its questions|목록에 없음: AI가 질문을 찾습니다')}</span></>)}
+      {!onPick && !text && <MyCompanies />}
       {known.length > 0 && (
         <div className="company-cards">
           {known.slice(0, all || text ? undefined : onPick ? 12 : SHORT).map(entry => wrap(entry.name, 'company-card', <>
@@ -60,6 +64,12 @@ export function CompanyFinder({ onPick }: { onPick?: (name: string) => void }) {
             {entry.stored && entry.stored.patterns.length > 0 && <span className="company-card-patterns">{entry.stored.patterns.map(id => <span key={id}>{t(labelOf(id))}</span>)}</span>}
           </>))}
         </div>
+      )}
+      {worked.length > 0 && (
+        <section>
+          <h2>{t('Есть разбор интервью с анимацией|With an animated interview case|애니메이션 면접 사례가 있는 회사')}</h2>
+          <div className="company-names">{worked.map(entry => wrap(entry.name, '', <><Logo name={entry.name} />{entry.name}</>))}</div>
+        </section>
       )}
       {!onPick && others.length > 0 && (text || all) && (
         <section>
@@ -93,6 +103,7 @@ export function CompanyPage({ name }: { name: string }) {
   const questions = useApi<Question[]>(`/questions?lang=${lang}&${query}`)
   const briefs = useApi<CompanyBrief[]>(`/companies/${encodeURIComponent(name)}/briefs?lang=${lang}`)
   const target = useApi<Target | null>('/target')
+  const applied = useApi<Applied[]>('/jobs/applied').data?.filter(entry => entry.company.toLowerCase() === name.toLowerCase()) ?? []
   const [preparing, setPreparing] = useState(false)
   const [searching, setSearching] = useState(false)
   const all = questions.data ?? []
@@ -101,8 +112,10 @@ export function CompanyPage({ name }: { name: string }) {
   const newest = [...all].sort((a, b) => comparable(b).localeCompare(comparable(a)))
   const patterns = countPatterns(all).slice(0, 6)
   const mine = target.data?.company.toLowerCase() === title.toLowerCase()
+  // The application whose interview comes next fills in the plan.
+  const wanted = applied.find(entry => entry.status === 'interview') ?? applied.find(entry => entry.status !== 'rejected')
   if (questions.loading && !questions.error) return null
-  const search = <AiSearch company={title} role={mine ? target.data?.role ?? '' : ''} onFinished={() => { questions.reload(); briefs.reload() }} />
+  const search = <AiSearch company={title} role={mine ? target.data?.role ?? '' : wanted?.title.slice(0, 80) ?? ''} onFinished={() => { questions.reload(); briefs.reload() }} />
   return (
     <>
       <div className="band">
@@ -116,10 +129,11 @@ export function CompanyPage({ name }: { name: string }) {
             ? <a className="button primary large" href="#/"><Icon name="today" />{t('Открыть мой план|Open my plan|내 계획 열기')}</a>
             : <button className="primary large" onClick={() => setPreparing(true)}><Icon name="play" />{t('Готовиться к этому интервью|Prepare for this interview|이 면접 준비하기')}</button>)}
         </div>
-        {preparing && <TargetForm initial={{ company: title, role: '', level: '', interviewDate: null }} onSaved={() => { location.hash = '#/' }} onCancel={() => setPreparing(false)} />}
+        {preparing && <TargetForm initial={{ company: title, role: wanted?.title.slice(0, 80) ?? '', level: '', interviewDate: wanted?.interviewOn || null }} onSaved={() => { location.hash = '#/' }} onCancel={() => setPreparing(false)} />}
       </div>
       <Notice code={questions.error} />
-      {questions.data && all.length === 0 && search}
+      {applied.length > 0 && <MyApplications list={applied} />}
+      {questions.data && all.length === 0 && <><StartWith />{search}</>}
       {patterns.length > 0 && (
         <section>
           <h2>{t('Что спрашивают чаще всего|Asked most often|가장 자주 묻는 것')}</h2>

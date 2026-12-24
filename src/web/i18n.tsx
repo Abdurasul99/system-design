@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import type { ApplicationStatus } from '../shared/jobs.ts'
 import { LANGS, textIn, type Category, type Lang } from '../shared/types.ts'
 
 export const pick = textIn
@@ -10,6 +11,9 @@ export function useT(): { t: T; lang: Lang } {
   return { lang, t: text => pick(text, lang) }
 }
 
+export const APPLICATION_STATUS: Record<ApplicationStatus, string> = {
+  applied: 'Отправлено|Sent|지원 완료', reply: 'Ответили|Replied|회신 받음', interview: 'Интервью|Interview|면접', offer: 'Оффер|Offer|합격', rejected: 'Отказ|Rejected|불합격', skipped: 'Не подходит|Not for me|관심 없음',
+}
 export const CATEGORY_LABEL: Record<Category, string> = {
   system_design: 'System design|System design|시스템 설계',
   coding: 'Кодинг|Coding|코딩',

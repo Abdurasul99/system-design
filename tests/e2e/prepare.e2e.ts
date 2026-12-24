@@ -25,6 +25,8 @@ const setTarget = async (company: string, date = '') => {
   if (date) await page.locator('[name=date]').fill(date)
   await page.getByRole('button', { name: 'Составить план' }).click()
 }
+/** Like the page itself: with the session of this person. */
+const send = (method: string, path: string, body: object) => page.evaluate(async ([method, path, body]) => { const { ok, status } = await fetch(path as string, { method: method as string, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); if (!ok) throw new Error(`${path}: ${status}`) }, [method, path, body] as const)
 const localDay = (days: number) => { const date = new Date(Date.now() + days * 86_400_000); return date.toLocaleDateString('sv', { timeZone: 'Asia/Seoul' }) }
 const questionId = async (company: string, title: string) => (await site.store.list({ company }, 'en')).find(question => question.title === title)!.id
 
@@ -197,6 +199,43 @@ describe('companies', () => {
     assert.deepEqual([await page.locator('.rows li').count(), await page.locator('.bars li').count() > 2], [5, true])
     await page.locator('.bars a').first().click()
     await page.locator('.patterns [aria-pressed=true]').waitFor()
+    assert.deepEqual(complaints, [])
+  })
+
+  test('a company the person has applied to: on top, with its vacancy, first tasks and a filled form', async () => {
+    // Arrange
+    await send('POST', '/api/jobs/applications', { company: 'Example Rail', title: 'Node.js Developer' }); await send('POST', '/api/jobs/applications', { company: 'Uber', title: 'Backend Engineer' })
+    const [{ id }] = await site.db.query<{ id: number }>("SELECT id FROM applications WHERE company = 'Example Rail'") as [{ id: number }]
+    await send('PUT', `/api/jobs/applications/${id}`, { status: 'interview', interviewOn: localDay(9) })
+    // Act
+    await go('companies')
+    await page.locator('.my-companies li').first().waitFor()
+    // Assert
+    assert.deepEqual(await page.locator('.my-companies a>span:last-child>b').allInnerTexts(), ['Example Rail', 'Uber'], 'an interview comes first')
+    await page.locator('.my-companies a').first().click()
+    await page.locator('.my-application', { hasText: 'Node.js Developer' }).waitFor()
+    assert.deepEqual([await page.locator('.start-with li').count(), await page.locator('.ai-search [name=role]').inputValue()], [5, 'Node.js Developer'])
+    await page.getByRole('button', { name: 'Готовиться к этому интервью' }).click()
+    assert.deepEqual([await page.locator('.target-form [name=role]').inputValue(), await page.locator('.target-form [name=date]').inputValue()], ['Node.js Developer', localDay(9)])
+    // The search still finds everybody, and the own list does not stand in its way.
+    await go('companies'); await page.locator('.my-companies').waitFor(); await page.locator('.finder input').fill('netfl')
+    await page.locator('.company-names a', { hasText: 'Netflix' }).waitFor()
+    assert.equal(await page.locator('.my-companies').count(), 0)
+    assert.deepEqual(complaints, [])
+  })
+
+  test('the overview of practice puts the weakest technique first and leads to it', async () => {
+    // Arrange
+    for (const [problem, success] of [['two-sum', true], ['level-order', false]] as const) { await send('PUT', `/api/notes/code/${problem}`, { language: 'python', python: 'x', javascript: '' }); await send('POST', `/api/notes/code/${problem}/review`, { success }) }
+    // Act
+    await go('practice')
+    await page.locator('.techniques li').first().waitFor()
+    // Assert
+    assert.match(await page.locator('.techniques li').nth(0).innerText(), /Деревья[\s\S]*Binary Tree Level Order[\s\S]*0 \/ 4/)
+    assert.match(await page.locator('.techniques li').nth(1).innerText(), /Начато[\s\S]*1 \/ 6/)
+    assert.match(await page.locator('.parts section').first().innerText(), /1 \/ 48/)
+    await page.locator('.techniques a').first().click()
+    await page.waitForFunction(() => { const top = document.getElementById('group-trees')?.getBoundingClientRect().top; return top !== undefined && top >= 0 && top < 200 })
     assert.deepEqual(complaints, [])
   })
 

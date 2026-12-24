@@ -32,6 +32,7 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
     if (await jobs.isStale()) refresh()
     return c.json(await jobs.overview(c.var.account.id))
   })
+  app.get('/api/jobs/applied', async c => c.json(await jobs.applied(c.var.account.id)))
   app.get('/api/jobs/news', async c => {
     const { since } = z.object({ since: z.iso.datetime() }).parse(c.req.query())
     if (await jobs.isStale()) refresh()

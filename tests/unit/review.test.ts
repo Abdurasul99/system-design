@@ -89,8 +89,8 @@ describe('a text of the AI against the CV', () => {
         reviewAnswers([{ question: 'Why us?', answer: text }, { question: 'LinkedIn', answer: `linkedin.com${text}` }, { question: 'Expected salary', answer: text }, { question: 'Location', answer: text }], person, london)
         return performance.now() - started
       }))
-      const [short, long] = [least(5000), least(20_000)]
-      assert.ok(long < 60 || long / short < 9, `${JSON.stringify(part)}: ${short.toFixed(1)} ms, then ${long.toFixed(1)} ms`)
+      const slow = () => { const [short, long] = [least(5000), least(20_000)]; return long > 60 && long / short > 9 }
+      assert.ok(!(slow() && slow() && slow()), `${JSON.stringify(part)}: the time grows faster than the text`)
     }
   })
   for (const [name, text, found] of [

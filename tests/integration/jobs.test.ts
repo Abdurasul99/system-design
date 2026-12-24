@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Accounts } from '../../src/server/auth.ts'
 import { JobStore } from '../../src/server/jobs/store.ts'
-import { signature, type Applicant, type Application, type JobNews, type JobsState, type Remark } from '../../src/shared/jobs.ts'
+import { signature, type Applicant, type Application, type Applied, type JobNews, type JobsState, type Remark } from '../../src/shared/jobs.ts'
 import { setup, text } from '../helpers.ts'
 import { base64, CV, fakeBoards, published, THREE_BOARDS } from '../jobs.ts'
 
@@ -220,6 +220,20 @@ test('the first page hears about today, the answers and the interviews in the or
 test('the first page of somebody without a CV has no vacancies to talk about', async t => {
   const { json } = await setup(t)
   assert.deepEqual(await json('GET', '/api/jobs/news?since=2026-12-24T00:00:00.000Z'), { fit: null, fresh: 0, sent: 0, perDay: 50, replies: 0, interviews: [] })
+})
+
+test('the pages of the companies: what a vacancy asks for next to the CV, without the answers', async t => {
+  const { json, db } = await ready(t)
+  const { matches } = await json<JobsState>('GET', '/api/jobs'), [first, second] = matches
+  await json('POST', `/api/jobs/vacancies/${first!.id}/sent`, { answers: [{ question: 'Why us?', answer: 'Because.' }] }); await json('POST', `/api/jobs/vacancies/${second!.id}/skip`, {})
+  await json('POST', '/api/jobs/applications', { company: 'Elsewhere', title: 'Developer' })
+  // The text of a closed vacancy is gone, its technologies are not.
+  await db.query("UPDATE vacancies SET closed = true, body = '' WHERE id = $1", [first!.id])
+  const list = await json<Applied[]>('GET', '/api/jobs/applied')
+  assert.deepEqual(list.map(entry => entry.company).sort(), ['Elsewhere', first!.company].sort(), 'a skipped vacancy is no application')
+  const own = list.find(entry => entry.company === first!.company)!, other = list.find(entry => entry.company === 'Elsewhere')!
+  assert.deepEqual([own.have, own.lack, own.status, 'answers' in own], [first!.fit.have, first!.fit.lack, 'applied', false])
+  assert.deepEqual([other.have, other.lack], [[], []])
 })
 
 test('tracking: status, note, an application from elsewhere, a skipped vacancy that was sent after all', async t => {

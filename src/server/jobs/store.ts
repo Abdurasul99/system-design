@@ -1,5 +1,5 @@
-import type { Applicant, Application, ApplicationStatus, JobNews, JobsState, Vacancy, VacancyRole, Wishes } from '../../shared/jobs.ts'
-import { contactsIn, DEFAULT_WISHES, EMPTY_FACTS, FRESH_DAYS, isCountry, matchAll, relatedRoles, rolesOf, RULES } from '../../shared/jobs.ts'
+import type { Applicant, Application, ApplicationStatus, Applied, JobNews, JobsState, Vacancy, VacancyRole, Wishes } from '../../shared/jobs.ts'
+import { contactsIn, DEFAULT_WISHES, EMPTY_FACTS, fitOf, FRESH_DAYS, isCountry, matchAll, relatedRoles, rolesOf, RULES } from '../../shared/jobs.ts'
 import type { Db } from '../db.ts'
 import { BOARDS } from './boards.ts'
 import { problemsOf, reviewAnswers } from './review.ts'
@@ -177,6 +177,16 @@ export class JobStore {
       // The text of a closed vacancy is gone, and without it a true sentence about the company would look invented.
       const remarks = reviewAnswers(entry.answers, person, { company: entry.company, title: entry.title, countries: vacancy.countries, body: vacancy.body })
       return { ...entry, remarks: vacancy.body ? remarks : remarks.filter(remark => remark.code !== 'claim') }
+    })
+  }
+  /** Where the person has applied, without the answers. A closed vacancy still knows its technologies. */
+  async applied(userId: number): Promise<Applied[]> {
+    const [person, applications] = await Promise.all([this.applicant(userId), this.applications(userId)])
+    const sent = applications.filter(entry => entry.status !== 'skipped'), ids = sent.flatMap(entry => entry.vacancyId ?? [])
+    const vacancies = new Map(person && ids.length ? (await this.db.query<Pick<Vacancy, 'id' | 'title' | 'role' | 'years' | 'skills' | 'countries' | 'limits'>>('SELECT id, title, role, years, skills, countries, limits FROM vacancies WHERE id = ANY($1)', [ids])).map(row => [row.id, row]) : [])
+    return sent.map(({ id, vacancyId, company, title, url, status, interviewOn, appliedAt }) => {
+      const vacancy = vacancies.get(vacancyId ?? 0), { have, lack } = person && vacancy ? fitOf(person.profile, person.facts, vacancy) : { have: [], lack: [] }
+      return { id, company, title, url, status, interviewOn, appliedAt, have, lack }
     })
   }
   /** The short version for the first page. `since`: the beginning of the day where the person is. */

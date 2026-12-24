@@ -3,13 +3,10 @@ import { APPLICATION_STATUSES, CHECKS_FROM, COUNTRY_NAMES, EXTENSION, isNamed, i
 import { api, ApiError, errorCode } from '../api.ts'
 import { Checkup, REMARK } from '../components/checkup.tsx'
 import { formatDate, Icon, Logo, Notice, Strip } from '../components/ui.tsx'
-import { useT } from '../i18n.tsx'
+import { APPLICATION_STATUS, useT } from '../i18n.tsx'
 import { prepareFor } from '../prepare.ts'
 
 const TABS = [['', 'Вакансии|Vacancies|채용 공고'], ['applications', 'Мои заявки|My applications|내 지원'], ['profile', 'Моя анкета|My details|내 정보']] as const
-const STATUS: Record<ApplicationStatus, string> = {
-  applied: 'Отправлено|Sent|지원 완료', reply: 'Ответили|Replied|회신 받음', interview: 'Интервью|Interview|면접', offer: 'Оффер|Offer|합격', rejected: 'Отказ|Rejected|불합격', skipped: 'Не подходит|Not for me|관심 없음',
-}
 const REGION: Record<Region, string> = {
   korea: 'Корея|Korea|한국', asia: 'Азия|Asia|아시아', europe: 'Европа|Europe|유럽', us: 'США|United States|미국', americas: 'Канада и Латинская Америка|Canada and Latin America|캐나다·중남미', anywhere: 'Удалённо из любой страны|Remote from anywhere|전 세계 원격', other: 'Другие страны|Other countries|기타 국가',
 }
@@ -294,7 +291,7 @@ function Vacancies({ state, applicant, run }: { state: JobsState; applicant: App
       {!found.length && !state.refreshing && <p className="empty">{matches.length ? t('По этому запросу ничего нет.|Nothing matches this search.|검색 결과가 없습니다.') : t('Добавь регионы или снизь порог в фильтре. Проверь и технологии в анкете: по ним считается совпадение.|Add regions or lower the threshold in the filter. Check the technologies in your details too: the fit depends on them.|필터에서 지역을 추가하거나 기준을 낮추세요. 내 정보의 기술 목록도 확인하세요.')}</p>}
       <ul className="rows jobs">{found.slice(0, shown).map(match => <Vacancy key={match.id} match={match} own={applicant.profile.years} fillable={fillable} run={run} onMarked={setMarked} />)}</ul>
       {found.length > shown && <button className="secondary" onClick={() => setShown(shown + PAGE)}>{t('Показать ещё|Show more|더 보기')}</button>}
-      <div role="status" className="undo-place">{marked && <div className="undo"><p>{t(STATUS[marked.status])}: <b>{marked.company}</b>, {marked.title}</p>
+      <div role="status" className="undo-place">{marked && <div className="undo"><p>{t(APPLICATION_STATUS[marked.status])}: <b>{marked.company}</b>, {marked.title}</p>
         <button className="secondary" onClick={() => { void run(async () => { await api('POST', `/jobs/applications/${marked.id}/delete`) }).then(done => { if (done) setMarked(null) }) }}>{t('Вернуть|Undo|되돌리기')}</button>
         <button className="icon-only" aria-label={t('Закрыть|Close|닫기')} onClick={() => setMarked(null)}><Icon name="close" /></button></div>}</div>
     </>
@@ -441,7 +438,7 @@ function Applications({ list, run, named = false }: { list: Application[]; run: 
       )}
       {list.length > 0 && <Strip group className="chips" label={t('Статус|Status|상태')}>
         <button aria-pressed={!status} onClick={() => setStatus('')}>{t('Все|All|전체')} {sent.length}</button>
-        {APPLICATION_STATUSES.map(value => { const number = list.filter(entry => entry.status === value).length; return number > 0 && <button key={value} aria-pressed={status === value} onClick={() => { setStatus(value); setShown(PAGE) }}>{t(STATUS[value])} {number}</button> })}
+        {APPLICATION_STATUSES.map(value => { const number = list.filter(entry => entry.status === value).length; return number > 0 && <button key={value} aria-pressed={status === value} onClick={() => { setStatus(value); setShown(PAGE) }}>{t(APPLICATION_STATUS[value])} {number}</button> })}
         {wrong.length > 0 && <button aria-pressed={status === 'wrong'} onClick={() => { setStatus('wrong'); setShown(PAGE) }}>{t('С ошибкой|With a mistake|오류 있음')} {wrong.length}</button>}
       </Strip>}
       {!adding && <button className="link add-by-hand" onClick={() => setAdding(true)}>{t('Добавить заявку, отправленную в другом месте|Add an application sent elsewhere|다른 곳에서 지원한 내역 추가')}</button>}
@@ -492,7 +489,7 @@ function Sent({ entry, run }: { entry: Application; run: Run }) {
         {entry.auto && <span>{t('Отправлено без тебя|Sent without you|자동 제출')}</span>}
         {entry.status === 'interview' && <a href={`#/companies/${encodeURIComponent(entry.company)}`}>{t('Что там спрашивают|What they ask there|무엇을 묻는지 보기')}</a>}</div>
       <div className="job-status">
-        <select aria-label={`${t('Статус|Status|상태')}: ${entry.company}, ${entry.title}`} className={`is-${entry.status}`} value={entry.status} onChange={event => change({ status: event.target.value as ApplicationStatus })}>{APPLICATION_STATUSES.map(value => <option key={value} value={value}>{t(STATUS[value])}</option>)}</select>
+        <select aria-label={`${t('Статус|Status|상태')}: ${entry.company}, ${entry.title}`} className={`is-${entry.status}`} value={entry.status} onChange={event => change({ status: event.target.value as ApplicationStatus })}>{APPLICATION_STATUSES.map(value => <option key={value} value={value}>{t(APPLICATION_STATUS[value])}</option>)}</select>
         <input aria-label={`${t('Заметка|Note|메모')}: ${entry.company}, ${entry.title}`} placeholder={t('Заметка|Note|메모')} maxLength={2000} defaultValue={entry.note} onBlur={event => { if (event.target.value.trim() !== entry.note) void change({ note: event.target.value }) }} />
         {entry.status === 'interview' && <>
           <label>{t('Дата интервью|Interview date|면접 날짜')}<input type="date" value={day} onChange={event => {

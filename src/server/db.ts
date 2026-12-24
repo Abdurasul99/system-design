@@ -14,6 +14,8 @@ export interface Db extends Sql {
   readonly kind: 'remote' | 'local'
   transaction<Result>(work: (tx: Sql) => Promise<Result>): Promise<Result>
   close(): Promise<void>
+  /** Everything in one file, to begin another local database with. */
+  copy?(): Promise<Blob>
 }
 
 // Each entry runs once, in order. Append new entries; never edit a released one.
@@ -258,21 +260,24 @@ async function connectRemote(url: string): Promise<Db> {
   }
 }
 
-async function openLocal(folder: string | null): Promise<Db> {
+async function openLocal(folder: string | null, copy?: Blob): Promise<Db> {
   // Loaded on demand: hosts with a real database do not ship it.
   const { PGlite } = await import('@electric-sql/pglite')
   if (folder) mkdirSync(path.dirname(folder), { recursive: true })
-  const lite = await PGlite.create({ ...(folder ? { dataDir: folder } : {}), parsers: { [TIMESTAMPTZ]: toIso } })
+  const lite = await PGlite.create({ ...(folder ? { dataDir: folder } : {}), ...(copy ? { loadDataDir: copy } : {}), parsers: { [TIMESTAMPTZ]: toIso } })
   const wrap = (runner: PGlite | Transaction): Sql => ({
     query: async <Row>(text: string, values: Value[] = []) => (await runner.query<Row>(text, values)).rows,
     exec: async text => void await runner.exec(text),
   })
-  return { kind: 'local', ...wrap(lite), transaction: work => lite.transaction(tx => work(wrap(tx))), close: () => lite.close() }
+  return { kind: 'local', ...wrap(lite), transaction: work => lite.transaction(tx => work(wrap(tx))), close: () => lite.close(), copy: async () => await lite.dumpDataDir('none') }
 }
 
-/** `url`: a PostgreSQL address such as Neon. Without it, a local folder is used; null keeps everything in memory. */
-export async function openDb(options: { url?: string; folder: string | null }): Promise<Db> {
-  const db = options.url ? await connectRemote(options.url) : await openLocal(options.folder)
+/**
+ * `url`: a PostgreSQL address such as Neon. Without it, a local folder is used; null keeps everything in memory.
+ * `copy`: begins with a copy of another local database, much faster than an empty one for every test.
+ */
+export async function openDb(options: { url?: string; folder: string | null; copy?: Blob | undefined }): Promise<Db> {
+  const db = options.url ? await connectRemote(options.url) : await openLocal(options.folder, options.copy)
   await db.transaction(async tx => {
     // Two servers starting together must not create the tables twice.
     await tx.query('SELECT pg_advisory_xact_lock(724001)')

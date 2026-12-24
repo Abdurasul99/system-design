@@ -12,6 +12,7 @@ import { editor, GUIDE, openPage, settled, signIn, solve, startSite, type Site, 
 const axe = readFileSync('node_modules/axe-core/axe.min.js', 'utf8')
 type Screen = [name: string, hash: string, act?: (page: Page) => Promise<unknown>]
 
+const LONG_NAME = 'A company with a very long name and averyverylongunbreakablewordinsideit'
 let site: Site
 const states: Record<'fresh' | 'busy', State> = {} as never
 let screens: Record<string, Screen[]>
@@ -48,7 +49,7 @@ async function start() {
   await post('PUT', '/api/notes/round/r-0000000a', { seconds: 1500, results: [{ id: 'two-sum', passed: 6, total: 6 }, { id: 'longest-unique-substring', passed: 1, total: 4 }] })
   await post('PUT', '/api/notes/design/chat', { ticked: ['clarify:0', 'clarify:1', 'clarify:2'], shown: ['clarify'] })
   await site.db.query("UPDATE notes SET due_at = now() - interval '1 hour'")
-  const byHand = await post('POST', '/api/jobs/applications', { company: 'A company with a very long name and averyverylongunbreakablewordinsideit', title: 'Senior Backend Engineer, Payments and Platform Infrastructure (Remote)' })
+  const byHand = await post('POST', '/api/jobs/applications', { company: LONG_NAME, title: 'Senior Backend Engineer, Payments and Platform Infrastructure (Remote)' })
   await post('PUT', `/api/jobs/applications/${byHand.id}`, { status: 'interview', note: 'Friday 15:00' })
   /** The model answer stays open once somebody has looked at it. */
   const compare = async (page: Page) => { if (await page.locator('.stage-answer .primary').count()) await page.locator('.stage-answer .primary').click() }
@@ -56,23 +57,26 @@ async function start() {
   screens = {
     'a new person': [['welcome', ''], ['position and date', '', page => page.locator('.company-card').first().click()],
       // Only the answer is pretended, so the first visit stays the first visit for the other sizes.
-      ['a plan without a company', '', async page => { await page.route('**/api/target', route => route.fulfill({ json: { company: '', role: '', level: '', interviewDate: null, minutes: 120 } }), { times: 1 }); await page.reload(); await page.locator('.day').waitFor() }], ['assistant', 'learn', page => page.locator('.ask-ai').click()], ['no interviews', 'practice/interviews'], ['no solutions', 'practice'], ['no CV', 'jobs'], ['own account', 'account']],
+      ['a plan without a company', '', async page => { await page.route('**/api/target', route => route.fulfill({ json: { company: '', role: '', level: '', interviewDate: null, minutes: 120 } }), { times: 1 }); await page.reload(); await page.locator('.day').waitFor() }], ['assistant', 'learn', page => page.locator('.ask-ai').click()], ['no interviews', 'practice/interviews'], ['no solutions', 'practice/code'], ['the overview of a new person', 'practice'], ['no CV', 'jobs'], ['own account', 'account']],
+    companies: [['companies', 'companies'], ['every company', 'companies', page => page.locator('.finder > .secondary').click()], ['company page', 'companies/Uber'], ['a company with an application', `companies/${encodeURIComponent(matches[0]!.company)}`], ['a long name', `companies/${encodeURIComponent(LONG_NAME)}`], ['company without questions', 'companies/Netflix']],
     'plan and questions': [
-      ['today', ''], ['companies', 'companies'], ['every company', 'companies', page => page.locator('.finder > .secondary').click()], ['company page', 'companies/Uber'], ['company without questions', 'companies/Netflix'], ['unknown company', 'companies/Zzz%20Corp'], ['target form', '', page => page.locator('.title-row .secondary').click()], ['questions', 'questions'], ['company', 'questions?company=Uber'],
+      ['today', ''], ['unknown company', 'companies/Zzz%20Corp'], ['target form', '', page => page.locator('.title-row .secondary').click()], ['questions', 'questions'], ['company', 'questions?company=Uber'],
       ['AI search', 'questions?company=Meta&role=SWE'], ['nothing found', 'questions?company=Stripe&category=behavioral'], ['missing question', 'questions/99999'],
     ],
     'one question': [
       ['understand', `questions/${coding}`], ['see', `questions/${coding}`, step(1)], ['answer', `questions/${coding}`, async page => { await step(2)(page); await page.locator('.reveal summary').click() }], ['check', `questions/${coding}`, step(3)],
       ['system design', `questions/${system}`, step(1)], ['no walkthrough', `questions/${system}`, step(3)], ['behavioral', `questions/${story}`, step(1)], ['behavioral answer', `questions/${story}`, step(2)],
     ],
-    'practice and account': [['interview', `practice/${open.id}`], ['score', `practice/${done.id}`], ['list', 'practice/interviews'],
+    'practice and account': [['interview', `practice/${open.id}`], ['score', `practice/${done.id}`], ['list', 'practice/interviews'], ['the overview', 'practice'],
       ['missing interview', 'practice/999'], ['account', 'account']],
-    coding: [
-      ['problems', 'practice'],
-      ['a problem', 'practice/code/word-ladder', async page => { await editor(page); for (let hint = 0; hint < 3; hint++) await page.locator('.solve-task > button').click(); for (const summary of await page.locator('.solve-task summary').all()) await summary.click() }],
+    'a problem like an interview': [
       ['questions to the interviewer', 'practice/code/meeting-rooms', async page => { const input = page.locator('.talk-form input'); await input.fill(`How long is it? ${'x'.repeat(90)}`); await page.keyboard.press('Enter'); await page.locator('.talk dd').first().waitFor(); await input.fill('A hash map?'); await page.keyboard.press('Enter'); await page.locator('.talk-aside').waitFor() }],
       ['the plan', 'practice/code/network-delay', async page => { await page.locator('.solve-steps button').nth(1).click(); await page.locator('.interview textarea').fill(`1. ${'x'.repeat(90)}`); await page.locator('.interview summary').click() }],
       ['time and memory', 'practice/code/k-closest', async page => { await page.locator('.solve-steps button').nth(2).click(); await page.locator('.cost-pick button').nth(3).click(); await page.locator('.cost-pick').nth(1).locator('input').fill('O(n · k)') }],
+    ],
+    coding: [
+      ['problems', 'practice/code'],
+      ['a problem', 'practice/code/word-ladder', async page => { await editor(page); for (let hint = 0; hint < 3; hint++) await page.locator('.solve-task > button').click(); for (const summary of await page.locator('.solve-task summary').all()) await summary.click() }],
       ['a wrong answer', 'practice/code/valid-sudoku', async page => { await solve(page, 'function isValidSudoku(board) { console.log("x".repeat(300)); return board }'); await page.locator('.verdict.bad').waitFor() }],
       ['wrong calls', 'practice/code/lru-cache', async page => { await solve(page, 'class LRUCache { get() { return 5 } put() {} }'); await page.locator('.verdict.bad').waitFor() }],
       ['a solved problem', 'practice/code/jump-game', async page => { await solve(page, problemById('jump-game')!.js); await page.locator('.solved > p b').waitFor() }],

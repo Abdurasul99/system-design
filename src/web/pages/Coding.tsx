@@ -28,10 +28,10 @@ export default function Coding({ id, params }: { id: string | undefined; params:
   const problem = problemById(id)
   if (id === 'round') return <RoundPage />
   if (id && !problem) return <Missing href="#/practice/code" label="Все задачи|All problems|모든 문제" />
-  return problem ? <Solve key={problem.id} problem={problem} question={/^\d{1,9}$/.test(params.get('question') ?? '') ? params.get('question') : null} /> : <List />
+  return problem ? <Solve key={problem.id} problem={problem} question={/^\d{1,9}$/.test(params.get('question') ?? '') ? params.get('question') : null} /> : <List group={params.get('group')} />
 }
 
-function List() {
+function List({ group: wanted }: { group: string | null }) {
   const { t, lang } = useT()
   const notes = useApi<Notes>('/notes/code')
   const questions = useApi<Question[]>(`/questions?lang=${lang}&category=coding`)
@@ -39,6 +39,8 @@ function List() {
   const solved = PROBLEMS.filter(problem => progressOf(noteOf(problem)) === 'solved').length
   const due = PROBLEMS.filter(problem => isDue(noteOf(problem)))
   const next = due[0] ?? PROBLEMS.find(problem => progressOf(noteOf(problem)) !== 'solved' && !noteOf(problem)?.dueAt)
+  // From the overview: straight to the technique, once everything above it has its height.
+  useEffect(() => { if (wanted && notes.data) document.getElementById(`group-${wanted}`)?.scrollIntoView() }, [wanted, notes.data])
   return (
     <>
       <h1>{t('Задачи, которые спрашивают чаще всего|The problems asked most often|가장 자주 나오는 문제')}</h1>
@@ -53,7 +55,7 @@ function List() {
       )}
       <RoundOffer />
       {GROUPS.map(group => (
-        <section key={group.id} className="course">
+        <section key={group.id} id={`group-${group.id}`} className="course">
           <div className="course-side"><h2>{t(group.name)}</h2><p>{t(group.sign)}</p></div>
           <ol>
             {group.problems.map(problem => {
