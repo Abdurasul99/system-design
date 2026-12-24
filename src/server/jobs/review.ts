@@ -8,7 +8,7 @@ type Pair = { question: string; answer: string }
 type About = Pick<Vacancy, 'company' | 'title' | 'countries'> & { body?: string }
 
 const digits = (text: string) => text.replace(/\D/g, '')
-const address = (text: string) => text.toLowerCase().replace(/^https?:\/\/(?:www\.)?/, '').replace(/\/+$/, '')
+const address = (text: string) => { const plain = text.toLowerCase().replace(/^https?:\/\/(?:www\.)?/, ''); let end = plain.length; while (plain[end - 1] === '/') end--; return plain.slice(0, end) }
 const CYRILLIC = /[а-яё]{3,}/i, HANGUL = /[가-힣]{2,}/
 /** Technologies that name a whole job. "AWS" in a title is one tool of many. */
 const CRAFT = new Set(['Java', 'Kotlin', 'Swift', 'Objective-C', 'Go', 'Rust', 'C++', 'C#', 'PHP', 'Ruby', 'Scala', 'Elixir', 'Dart', 'Python', 'JavaScript', 'TypeScript', 'React', 'React Native', 'Vue', 'Angular', 'Flutter', 'Android', 'iOS', 'Django', 'Spring', 'ROS', 'Embedded'])
@@ -24,7 +24,7 @@ export function reviewAnswers(pairs: Pair[], person: Person, vacancy: About): Re
     if (/^(?:your |confirm |personal )*e-? ?mail/i.test(label) && contacts.email && given.toLowerCase() !== contacts.email.toLowerCase()) return add(index, 'contact', given)
     // The country code may stand in a field of its own, so only the end counts.
     if (/phone|mobile|contact number/i.test(label) && digits(given).length >= 7 && contacts.phone && digits(given).slice(-7) !== digits(contacts.phone).slice(-7)) return add(index, 'contact', given)
-    for (const [name, own] of [['linkedin.com', contacts.linkedin], ['github.com', contacts.github]] as const) if (own && address(given).startsWith(name) && address(given) !== address(own)) return add(index, 'contact', given)
+    if (given.length < 500) for (const [name, own] of [['linkedin.com', contacts.linkedin], ['github.com', contacts.github]] as const) if (own && address(given).startsWith(name) && address(given) !== address(own)) return add(index, 'contact', given)
     if (PLACE.test(label) && given.length < 120) {
       const parts = given.split(',').map(part => part.trim())
       if (new Set(parts).size < parts.length) return add(index, 'place', given)

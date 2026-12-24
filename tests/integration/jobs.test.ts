@@ -278,13 +278,13 @@ test('sending without the person: off until it is turned on, and no other settin
   const { json, state } = await ready(t)
   const id = state.matches[0]!.id
   assert.equal(state.applicant!.wishes.autoSend, false)
-  const next = (version = '&v=1.4.0') => json<{ autoSend: boolean }>('GET', `/api/jobs/next?count=1${version}`)
+  const next = (version = '&v=1.4.1') => json<{ autoSend: boolean }>('GET', `/api/jobs/next?count=1${version}`)
   assert.equal((await next()).autoSend, false)
   // Both are saved at the same moment from two pages that do not know of each other.
   await Promise.all([json('PUT', '/api/jobs/applicant', { wishes: { autoSend: true } }), json('PUT', '/api/jobs/applicant', { wishes: { minFit: 80 } })])
   assert.equal((await next()).autoSend, true)
   // An older extension does not have its forms checked, so it only fills them in.
-  assert.deepEqual([(await next('')).autoSend, (await next('&v=1.3.0')).autoSend, (await next('&v=1.10.0')).autoSend], [false, false, true])
+  assert.deepEqual([(await next('')).autoSend, (await next('&v=1.4.0')).autoSend, (await next('&v=1.10.0')).autoSend], [false, false, true])
   const { wishes } = (await json<JobsState>('GET', '/api/jobs')).applicant!
   assert.deepEqual([wishes.minFit, wishes.autoSend, wishes.hideFaang], [80, true, true])
   assert.equal((await json<Application>('POST', `/api/jobs/vacancies/${id}/sent`, { answers: [{ question: 'Name', answer: 'Aziz' }], auto: true })).auto, true)
@@ -308,7 +308,7 @@ test('the check: a form is compared with the CV, and contradictions in the detai
 
   // Only another country is named as open, although the person works in Korea.
   const change = (facts: object) => json<JobsState>('PUT', '/api/jobs/applicant', { facts: { ...state.applicant!.facts, company: 'Example Mobility', ...facts }, wishes: { autoSend: true } })
-  const next = () => json<{ autoSend: boolean }>('GET', '/api/jobs/next?count=1&v=1.4.0')
+  const next = () => json<{ autoSend: boolean }>('GET', '/api/jobs/next?count=1&v=1.4.1')
   const wrong = await change({ authorizedIn: ['AE'] }), permit = wrong.problems.find(problem => problem.code === 'permit')!
   assert.deepEqual([permit, (await next()).autoSend], [{ code: 'permit', home: 'KR', citizen: null, given: ['AE'] }, false])
   const kept = await change({ authorizedIn: ['AE'], confirmed: [signature(permit)] })

@@ -470,11 +470,11 @@ export const EMPTY_CONTACTS: Contacts = { firstName: '', lastName: '', email: ''
 export const EMPTY_FACTS: Facts = { authorizedIn: null, visa: '', salary: '', startDate: '', relocate: '', company: '', title: '', since: '', school: '', degree: '', discipline: '', privacy: false, confirmed: [] }
 export const DEFAULT_WISHES: Wishes = { regions: ['korea', 'asia', 'europe', 'anywhere'], roles: [], minFit: 70, perDay: 50, perCompany: 3, hideFaang: true, hidden: [], exceptCountries: [], autoSend: false }
 /** The newest version of the browser extension; the same number stands in extension/manifest.json. */
-export const EXTENSION = '1.4.0'
+export const EXTENSION = '1.4.1'
 /** Older ones no longer understand the site. Everything between the two still works. */
 export const OLDEST_EXTENSION = '1.2.1'
 /** From this version on every form is checked once more, by rules and not by an AI, before it is sent without the person. */
-export const CHECKS_FROM = '1.4.0'
+export const CHECKS_FROM = '1.4.1'
 export const isOlder = (version: string, than: string) => version.localeCompare(than, 'en', { numeric: true }) < 0
 /** What has to be known before the first form is opened. */
 export const missingFacts = ({ contacts, facts }: Pick<Applicant, 'contacts' | 'facts'>) => [...(['firstName', 'lastName', 'email', 'phone', 'city', 'country'] as const).filter(field => !contacts[field].trim() || (field === 'city' && isCountry(contacts.city))), ...(facts.authorizedIn === null ? ['authorizedIn' as const] : [])]

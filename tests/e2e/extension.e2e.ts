@@ -223,6 +223,21 @@ test('sending without the person: what the page of the company writes over is co
   meddling = ''
 })
 
+test('sending without the person: a key pressed while the last check is running stops it', { skip }, async () => {
+  await automatic()
+  // The second look answers slowly from now on, and only the one after the countdown is awaited.
+  let looks = 0
+  await context.route('**/check', async route => { if (++looks > 1) await new Promise(resolve => setTimeout(resolve, 2500)); await route.continue() })
+  await page.locator('.band .primary.large').click()
+  const lever = await formOf('lever')
+  await panel(lever).filter({ hasText: /Sending in 1/ }).waitFor()
+  await lever.waitForTimeout(1500)
+  await lever.locator('input[name="name"]').press('End')
+  await lever.waitForTimeout(5000)
+  await context.unroute('**/check')
+  assert.deepEqual([await applications(), lever.url().endsWith('/apply')], [[], true])
+})
+
 test('sending without the person: paused while the details contradict each other', { skip }, async () => {
   await automatic()
   const { facts } = (await api<JobsState>('GET', '')).applicant!

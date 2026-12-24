@@ -147,7 +147,7 @@
   }
   check()
   setInterval(check, 700)
-  show.addEventListener('click', () => { if (countdown) { countdown = 0; return void check() } const first = wrong()[0] ?? open[0] ?? doubtful()[0], box = first && formFields.boxOf(first); box?.scrollIntoView({ block: 'center', behavior: 'smooth' }); box?.querySelector('input:not([type=hidden]), textarea, select, button')?.focus({ preventScroll: true }) })
+  show.addEventListener('click', () => { if (countdown) { yours = true; countdown = 0; return void check() } const first = wrong()[0] ?? open[0] ?? doubtful()[0], box = first && formFields.boxOf(first); box?.scrollIntoView({ block: 'center', behavior: 'smooth' }); box?.querySelector('input:not([type=hidden]), textarea, select, button')?.focus({ preventScroll: true }) })
 
   // ---- Sending ----
   const SUBMIT = /submit|apply|send|제출|지원/i
@@ -161,8 +161,11 @@
   }
   const complete = () => { check(); return !trouble && inspected && !whole && !wrong().length && !open.length && !doubtful().length && !captcha() }
   const submitButton = () => { const found = [...document.querySelectorAll('button[type=submit], input[type=submit], #btn-submit, .ashby-application-form-submit-button')].filter(button => button.checkVisibility() && !button.disabled && SUBMIT.test(button.innerText || button.value || '')); return found.length === 1 ? found[0] : null }
+  /** You have touched the page: nothing is sent without you any more, also while the last checks are still running. */
+  let yours = false
+  const values = () => JSON.stringify(fields.map(field => (field.kind === 'cv' ? '' : formFields.valueOf(field))))
   async function sendWithoutYou() {
-    if (!complete()) return
+    if (yours || !complete()) return
     for (countdown = LAST_SECONDS; countdown > 0; countdown--) {
       if (!complete()) { countdown = 0; return }
       await formFields.wait(1000)
@@ -171,12 +174,14 @@
     }
     countdown = 0
     // The page may have changed something during the countdown, so the last look is at the form as it is now.
+    const checked = values()
     inspected = await inspect()
-    const button = submitButton()
-    if (!button || !complete() || !(await send({ type: 'maySend' }))?.ok) return
+    if (yours || !complete() || !(await send({ type: 'maySend' }))?.ok) return
     sending = true
     // Without this note the application would be missing in the list.
-    if (!(await noteAnswers(true))?.ok) { sending = false; submittedAt = 0; return }
+    const noted = (await noteAnswers(true))?.ok, button = submitButton()
+    // Between this line and the click nothing else can happen.
+    if (!noted || !button || yours || values() !== checked) { sending = false; submittedAt = 0; return }
     button.click()
     await formFields.until(() => confirmed, 25_000)
     sending = false
@@ -185,7 +190,7 @@
   if (job.unattended) void (job.auto ? sendWithoutYou() : Promise.resolve()).then(() => { check(); if (!confirmed) void send({ type: 'waiting' }) })
 
   // You have begun to look at the form or to change it: from here on it is yours.
-  for (const type of ['pointerdown', 'keydown', 'input']) document.addEventListener(type, event => { if (event.isTrusted && countdown) { countdown = 0; check() } }, true)
+  for (const type of ['pointerdown', 'keydown', 'input']) document.addEventListener(type, event => { if (!event.isTrusted) return; yours = true; if (countdown) { countdown = 0; check() } }, true)
   document.addEventListener('click', event => {
     const button = event.isTrusted && event.target instanceof Element ? event.target.closest('button, input[type=submit], a') : null
     if (!button || !SUBMIT.test(button.innerText || button.value || '') || button.closest('[class*="yesno"]')) return

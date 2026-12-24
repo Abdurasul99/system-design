@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "System Design Lab: job applications",
   "short_name": "Job applications",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Opens suitable vacancies one after another and fills in their forms from your CV. You send each form yourself or let complete forms be sent for you.",
   "minimum_chrome_version": "120",
   "icons": { "128": "icon.png" },

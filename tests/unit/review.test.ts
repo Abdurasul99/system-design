@@ -77,6 +77,14 @@ describe('a text of the AI against the CV', () => {
     const letter = 'At Example Robots I built a Node.js backend with MQTT parsing and PostgreSQL that handled 495 messages per second with 0.3–0.5 s lag. Earlier, at Sample Mobile, I wrote PHP forms for 10k requests per day. I have 3 years of experience. I would like to help Example Rail move 5 million people, and I have not used Kubernetes in production yet.'
     assert.deepEqual(unproven(letter, sources), [])
   })
+  test('a text made to keep the server busy is checked in a moment', () => {
+    const started = performance.now()
+    for (const part of ['1', '1,', '1.', 'a', 'a ', ' ', '/', 'I ', 'at A ', 'at Aa', '[', '{{', 'and I ', '. ', 'years ', 'x.net/', '+', 'a.']) {
+      const text = part.repeat(Math.ceil(20_000 / part.length))
+      reviewAnswers([{ question: 'Why us?', answer: text }, { question: 'LinkedIn', answer: `linkedin.com${text}` }, { question: 'Expected salary', answer: text }, { question: 'Location', answer: text }], person, london)
+    }
+    assert.ok(performance.now() - started < 1500, String(performance.now() - started))
+  })
   for (const [name, text, found] of [
     ['a number', 'I raised the throughput to 2,000 messages per second.', ['2,000']], ['a technology of the vacancy', 'I run Kubernetes clusters every day.', ['Kubernetes']], ['more years', 'I have five years of backend experience.', ['five years']],
     ['a claim before a polite end', 'I have led Kubernetes migrations for nine years and would like to continue this at your company.', ['nine years', 'Kubernetes']], ['a claim next to "your"', 'I have built Go services like your platform.', ['Go']],

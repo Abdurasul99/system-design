@@ -19,7 +19,7 @@ const about = z.object({
   }),
   wishes: z.object({ regions: z.array(z.enum(REGIONS)).max(REGIONS.length), roles: z.array(z.enum(ROLES)).max(ROLES.length), minFit: z.number().int().min(40).max(100), perDay: z.number().int().min(1).max(200), perCompany: z.number().int().min(1).max(20), hideFaang: z.boolean(), hidden: z.array(short).max(300), exceptCountries: z.array(z.string().regex(/^[A-Z]{2}$/)).max(60), autoSend: z.boolean() }).partial(),
 })
-const pairs = z.array(z.object({ question: z.string().max(2000), answer: z.string().max(20_000) })).max(150)
+const pairs = z.array(z.object({ question: z.string().max(2000), answer: z.string().max(20_000) })).max(150).refine(list => list.reduce((sum, pair) => sum + pair.answer.length, 0) <= 100_000)
 
 export interface JobRoutesDeps { jobs: JobStore; ai: Ai; keepAlive: (work: Promise<unknown>) => void; aiFailure: (error: unknown) => { body: { error: string }; status: 402 | 422 | 429 | 502 | 503 }; toId: (text: string) => number | null }
 
