@@ -1,12 +1,12 @@
-import type { Applicant, Application, ApplicationStatus, JobsState, Vacancy, VacancyRole, Wishes } from '../../shared/jobs.ts'
-import { DEFAULT_WISHES, EMPTY_FACTS, matchAll, relatedRoles, rolesOf, RULES } from '../../shared/jobs.ts'
+import type { Applicant, Application, ApplicationStatus, JobNews, JobsState, Vacancy, VacancyRole, Wishes } from '../../shared/jobs.ts'
+import { DEFAULT_WISHES, EMPTY_FACTS, FRESH_DAYS, matchAll, relatedRoles, rolesOf, RULES } from '../../shared/jobs.ts'
 import type { Db } from '../db.ts'
 import { BOARDS } from './boards.ts'
 import { describeFound, readBoard, readTexts, type Fetch } from './sources.ts'
 
 interface VacancyRow { id: number; company: string; title: string; location: string; url: string; role: Vacancy['role']; years: number | null; skills: string[]; countries: string[]; limits: string[]; remote: boolean; posted_at: string | null }
 interface ApplicantRow extends Pick<Applicant, 'contacts' | 'profile' | 'facts' | 'wishes'> { learned: Record<string, string>; facts_read: Record<string, string>; cv_name: string; cv_text: string; updated_at: string }
-interface ApplicationRow { id: number; auto: boolean; vacancy_id: number | null; company: string; title: string; location: string; url: string; status: ApplicationStatus; fit: number | null; cv_name: string; answers: Application['answers']; note: string; applied_at: string; status_at: string }
+interface ApplicationRow { id: number; auto: boolean; vacancy_id: number | null; company: string; title: string; location: string; url: string; status: ApplicationStatus; fit: number | null; cv_name: string; answers: Application['answers']; note: string; applied_at: string; status_at: string; interview_on: string }
 export interface OpenVacancy extends Vacancy { formUrl: string; body: string; board: string }
 
 const toVacancy = (row: VacancyRow): Vacancy => ({ id: row.id, company: row.company, title: row.title, location: row.location, url: row.url, role: row.role, years: row.years, skills: row.skills, countries: row.countries, limits: row.limits, remote: row.remote, postedAt: row.posted_at })
@@ -129,7 +129,7 @@ export class JobStore {
   // ---- Applications ----
   async applications(userId: number, id: number | null = null): Promise<Application[]> {
     const rows = await this.db.query<ApplicationRow>('SELECT * FROM applications WHERE user_id = $1 AND ($2::int IS NULL OR id = $2) ORDER BY applied_at DESC, id DESC', [userId, id])
-    return rows.map(row => ({ id: row.id, vacancyId: row.vacancy_id, company: row.company, title: row.title, location: row.location, url: row.url, status: row.status, fit: row.fit, cvName: row.cv_name, answers: row.answers, note: row.note, appliedAt: row.applied_at, statusAt: row.status_at, auto: row.auto }))
+    return rows.map(row => ({ id: row.id, vacancyId: row.vacancy_id, company: row.company, title: row.title, location: row.location, url: row.url, status: row.status, fit: row.fit, cvName: row.cv_name, answers: row.answers, note: row.note, appliedAt: row.applied_at, statusAt: row.status_at, interviewOn: row.interview_on, auto: row.auto }))
   }
   /** `changed`: false when this vacancy had already been sent; the first record of what was sent is never overwritten. */
   async record(userId: number, entry: Pick<Application, 'vacancyId' | 'company' | 'title' | 'location' | 'url' | 'status' | 'fit' | 'cvName' | 'answers'> & { auto?: boolean }): Promise<{ application: Application; changed: boolean }> {
@@ -144,8 +144,8 @@ export class JobStore {
   async unmark(userId: number, id: number) {
     return (await this.db.query("DELETE FROM applications WHERE user_id = $1 AND id = $2 AND answers = '[]'::jsonb RETURNING id", [userId, id])).length > 0
   }
-  async change(userId: number, id: number, status: ApplicationStatus | null, note: string | null) {
-    await this.db.query('UPDATE applications SET status_at = CASE WHEN status = coalesce($3::text, status) THEN status_at ELSE now() END, status = coalesce($3::text, status), note = coalesce($4::text, note) WHERE user_id = $1 AND id = $2', [userId, id, status, note])
+  async change(userId: number, id: number, status: ApplicationStatus | null, note: string | null, interviewOn: string | null = null) {
+    await this.db.query('UPDATE applications SET status_at = CASE WHEN status = coalesce($3::text, status) THEN status_at ELSE now() END, status = coalesce($3::text, status), note = coalesce($4::text, note), interview_on = coalesce($5::text, interview_on) WHERE user_id = $1 AND id = $2', [userId, id, status, note, interviewOn])
     return (await this.applications(userId, id))[0] ?? null
   }
 
@@ -158,6 +158,16 @@ export class JobStore {
     const { learned: _learned, cvText: _text, factsRead: _read, ...applicant } = person
     const { list, all } = await this.vacancies(base.updatedAt, relatedRoles(rolesOf(applicant))), { matches, counts } = matchAll(applicant, list, applications)
     return { applicant, matches, counts: { ...counts, all }, ...base }
+  }
+  /** The short version for the first page. `since`: the beginning of the day where the person is. */
+  async news(userId: number, since: string): Promise<JobNews> {
+    const { applicant, matches, applications } = await this.overview(userId)
+    const recent = new Date(Date.now() - FRESH_DAYS * 86_400_000).toISOString()
+    return {
+      fit: applicant && matches.length, fresh: matches.filter(match => match.postedAt && match.postedAt >= recent).length, perDay: (applicant?.wishes ?? DEFAULT_WISHES).perDay,
+      sent: applications.filter(entry => entry.status !== 'skipped' && entry.appliedAt >= since).length, replies: applications.filter(entry => entry.status === 'reply').length,
+      interviews: applications.filter(entry => entry.status === 'interview').sort((a, b) => (a.interviewOn || '9').localeCompare(b.interviewOn || '9')).map(({ id, company, title, interviewOn }) => ({ id, company, title, interviewOn })),
+    }
   }
   isStale = async () => { const state = await this.state(); return (state?.rules ?? 1) !== RULES || Date.now() - Date.parse(state?.updatedAt ?? '1970-01-01') > STALE_HOURS * 3_600_000 }
 }

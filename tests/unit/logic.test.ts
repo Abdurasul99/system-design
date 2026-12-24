@@ -7,10 +7,16 @@ import { sameQuestion, titleKey } from '../../src/server/dedupe.ts'
 import { practiceFor } from '../../src/server/leetcode.ts'
 import { comparableDate, monthsAgo } from '../../src/server/questions.ts'
 import { countPatterns, hasPattern } from '../../src/shared/patterns.ts'
-import { daysUntil, planDay, type LessonDays } from '../../src/shared/plan.ts'
+import type { NoteState } from '../../src/shared/notes.ts'
+import { daysUntil, planDay, type LessonDays, type NewDrill, type PastDrill } from '../../src/shared/plan.ts'
 import { partialScene, tidyFrames, tidyScene } from '../../src/shared/scene.ts'
 import type { Question } from '../../src/shared/types.ts'
 import { movieFromScene } from '../../src/web/content/movie.ts'
+import { ANSWER_DRILLS, CODE_DRILLS, DESIGN_DRILLS, STORY_DRILLS } from '../../src/web/content/drills.ts'
+import { PREPARED, THEME_INFO } from '../../src/web/content/behavioral.ts'
+import { DESIGNS } from '../../src/web/content/designs/index.ts'
+import { PROBLEMS } from '../../src/web/content/problems/index.ts'
+import { drillFor, drillsOf } from '../../src/web/drills.ts'
 import { companyList, findCompanies } from '../../src/web/pages/Companies.tsx'
 import { sceneInput } from '../helpers.ts'
 
@@ -52,9 +58,9 @@ describe('dates', () => {
 
 describe('day plan', () => {
   const now = new Date('2026-12-22T09:00:00Z')
-  const plan = (list: Question[], { date = null, minutes = 40, role = '', lessons = {} }: { date?: string | null; minutes?: number; role?: string; lessons?: LessonDays } = {}) =>
-    planDay(list, { interviewDate: date, minutes, role }, { lessons, lessonFor: entry => (entry.category === 'system_design' ? 5 : null), lessonOrder: [17, 18, 0] }, now)
-  const kinds = (tasks: ReturnType<typeof plan>['tasks']) => tasks.map(task => `${task.kind}${task.kind === 'lesson' ? task.lesson : task.question.id}${task.done ? '+' : ''}`)
+  const plan = (list: Question[], { date = null, minutes = 40, role = '', lessons = {}, drills = [], past = [] }: { date?: string | null; minutes?: number; role?: string; lessons?: LessonDays; drills?: NewDrill[]; past?: PastDrill[] } = {}) =>
+    planDay(list, { interviewDate: date, minutes, role }, { lessons, lessonFor: entry => (entry.category === 'system_design' ? 5 : null), lessonOrder: [17, 18, 0], drills, past, drillFor: entry => (entry.title === 'T' ? null : entry.title) }, now)
+  const kinds = (tasks: ReturnType<typeof plan>['tasks']) => tasks.map(task => `${task.kind === 'drill' ? `${task.again ? 'again ' : ''}${task.drill.id}` : `${task.kind}${task.kind === 'lesson' ? task.lesson : task.question.id}`}${task.done ? '+' : ''}`)
   const coding = (count: number, from = 1) => Array.from({ length: count }, (_, index) => question({ id: from + index }))
 
   test('an empty list gives only a lesson and does not hang', () => {
@@ -147,7 +153,114 @@ describe('day plan', () => {
     // Act
     const { readiness } = plan(list)
     // Assert
-    assert.deepEqual(readiness, [{ category: 'coding', seen: 2, ready: 1, total: 2 }, { category: 'behavioral', seen: 0, ready: 0, total: 1 }])
+    assert.deepEqual(readiness, [{ category: 'coding', seen: 2, ready: 1, total: 2, general: false }, { category: 'behavioral', seen: 0, ready: 0, total: 1, general: false }])
+  })
+
+  // ---- Tasks of the trainer ----
+  const drill = (id: string, change: Partial<NewDrill> = {}): NewDrill => ({ id, category: 'coding', title: id, href: '#', minutes: 15, lesson: null, status: 'new', ...change })
+  const done = (id: string, change: Partial<PastDrill> = {}): PastDrill => ({ id, category: 'coding', title: id, href: '#', minutes: 10, dueAt: null, doneAt: null, last: { again: false, minutes: 15 }, ...change })
+
+  test('without a company the trainer fills the day and the way', () => {
+    // Arrange
+    const drills = [drill('design:a', { category: 'system_design', minutes: 45, lesson: 7 }), drill('code:a'), drill('code:b', { status: 'learning' })]
+    // Act
+    const result = plan([], { drills })
+    // Assert
+    assert.deepEqual(kinds(result.tasks), ['lesson7', 'design:a'])
+    assert.deepEqual(result.readiness.map(entry => [entry.category, entry.seen, entry.total, entry.general]), [['system_design', 0, 1, true], ['coding', 1, 2, true]])
+    assert.deepEqual(result.pace, { unseen: 2, reachable: 2, days: 2 })
+  })
+
+  test('the trainer adds what the company has no questions about, and its questions come first', () => {
+    // Arrange
+    const drills = [drill('code:a'), drill('theme:a', { category: 'behavioral', minutes: 20 })]
+    // Act
+    const result = plan(coding(1), { drills, minutes: 90 })
+    // Assert
+    assert.deepEqual(kinds(result.tasks), ['lesson17', 'new1', 'theme:a', 'code:a'])
+    assert.equal(result.pace.unseen, 2, 'the problem of the trainer is a reserve: the company has its own coding questions')
+  })
+
+  test('a task that the company also asks comes once', () => {
+    // Arrange
+    const same = question({ id: 1, title: 'code:a', dueAt: '2026-12-21T00:00:00Z', status: 'learning', streak: 1 })
+    // Act
+    const [due, solved] = [plan([same], { drills: [drill('code:a')], past: [done('code:a', { dueAt: '2026-12-21T00:00:00Z' })] }),
+      plan([{ ...same, dueAt: '2026-12-25T00:00:00Z', reviewedAt: '2026-12-22T08:00:00Z' }], { drills: [drill('code:a')], past: [done('code:a', { doneAt: '2026-12-22T08:00:00Z' })], lessons: { 17: '', 18: '', 0: '' } })]
+    // Assert
+    assert.deepEqual([kinds(due.tasks), kinds(solved.tasks)], [['review1'], ['new1+']])
+  })
+
+  test('reviews of both kinds stand in the order of their dates, and what is done today stays in the list', () => {
+    // Arrange
+    const past = [done('story:a', { dueAt: '2026-12-20T00:00:00Z' }), done('code:b', { doneAt: '2026-12-22T07:00:00Z' }), done('code:c', { doneAt: '2026-12-22T06:00:00Z', last: { again: true, minutes: 10 } })]
+    // Act
+    const result = plan([question({ id: 9, status: 'learning', streak: 1, dueAt: '2026-12-21T00:00:00Z' })], { past, minutes: 60 })
+    // Assert
+    assert.deepEqual(kinds(result.tasks), ['again code:c+', 'code:b+', 'again story:a', 'review9'])
+  })
+
+  test('a task that never fits into a short day gets a day of its own', () => {
+    // Arrange
+    const drills = [drill('design:a', { category: 'system_design', minutes: 45 }), drill('code:a')]
+    // Act
+    const [first, later] = [plan([], { drills, minutes: 20 }), plan([], { drills: [{ ...drills[0]!, status: 'learning' }, drills[1]!], minutes: 20 })]
+    // Assert
+    assert.deepEqual([kinds(first.tasks), kinds(later.tasks)], [['lesson17', 'design:a'], ['lesson17', 'code:a']])
+  })
+})
+
+describe('the trainer as a plan', () => {
+  const at = '2026-12-22T08:00:00.000Z'
+  const note = (kind: NoteState['kind'], key: string, change: Partial<NoteState> = {}): NoteState => ({ kind, key, title: null, themes: null, complete: false, streak: 0, dueAt: null, reviewedAt: null, updatedAt: at, ...change })
+
+  test('the short lists for the first page are the same as the tasks', () => {
+    // Assert
+    assert.deepEqual(CODE_DRILLS, PROBLEMS.map(entry => [entry.id, entry.title, entry.level]))
+    assert.deepEqual(DESIGN_DRILLS, DESIGNS.map(entry => [entry.id, entry.title, entry.level, entry.lesson]))
+    assert.deepEqual(STORY_DRILLS, THEME_INFO.map(entry => [entry.id, entry.name]))
+    assert.deepEqual(ANSWER_DRILLS, PREPARED.map(entry => [entry.id, entry.name]))
+  })
+
+  test('a begun task comes before new ones, a finished one is no longer new', () => {
+    // Arrange
+    const notes = [note('code', 'trie'), note('code', 'two-sum', { reviewedAt: at, streak: 1, dueAt: at }), note('design', 'chat', { reviewedAt: at, streak: 2 })]
+    // Act
+    const { drills, past } = drillsOf(notes)
+    // Assert
+    const fresh = (category: string) => drills.filter(entry => entry.category === category && entry.status === 'new')
+    assert.deepEqual([fresh('coding')[0]!.id, fresh('coding').length, fresh('system_design').length], ['code:trie', CODE_DRILLS.length - 1, DESIGN_DRILLS.length - 1])
+    assert.equal(drills.find(entry => entry.id === 'design:chat')!.status, 'ready')
+    assert.deepEqual(past.map(entry => [entry.id, entry.minutes, entry.dueAt, entry.doneAt, entry.last]), [
+      ['code:trie', 15, null, null, { again: false, minutes: 25 }], ['code:two-sum', 15, at, at, { again: false, minutes: 15 }], ['design:chat', 20, null, at, { again: true, minutes: 20 }]])
+  })
+
+  test('one story closes several themes, an unfinished one is continued', () => {
+    // Arrange
+    const notes = [note('story', 's-0000000a', { title: 'Outage', themes: ['incident', 'proud'], complete: true, streak: 1, reviewedAt: '2026-12-20T08:00:00.000Z' }), note('story', 's-0000000b', { title: '', themes: ['conflict'] })]
+    // Act
+    const { drills, past } = drillsOf(notes)
+    // Assert
+    const theme = (id: string) => drills.find(entry => entry.id === `theme:${id}`)!
+    assert.deepEqual([theme('incident').status, theme('proud').status, theme('conflict').status], ['ready', 'ready', 'new'])
+    assert.deepEqual([theme('conflict').href, theme('mistake').href], ['#/practice/stories/s-0000000b', '#/practice/stories/new?theme=mistake'])
+    assert.deepEqual(past.map(entry => [entry.title, entry.doneAt, entry.last]), [['Outage', at, { again: false, minutes: 20 }], ['Моя история|My story|내 이야기', null, { again: true, minutes: 5 }]])
+  })
+
+  test('a note of a task that was taken out of the trainer is left out', () => {
+    // Act
+    const { past } = drillsOf([note('code', 'no-longer-here', { dueAt: at })])
+    // Assert
+    assert.deepEqual(past, [])
+  })
+
+  test('a stored question knows its task in the trainer only when it is the same task', () => {
+    // Arrange
+    const leetcode = { id: 1, title: 'Two Sum', url: '', difficulty: 'Easy' as const, paid: false }
+    // Act
+    const found = [question({ leetcode: { ...leetcode, same: true } }), question({ leetcode: { ...leetcode, same: false } }), question({ category: 'system_design', title: 'Design WhatsApp' }), question({ category: 'behavioral' })].map(drillFor)
+    // Assert
+    assert.deepEqual(found, ['code:two-sum', null, 'design:chat', null])
   })
 })
 

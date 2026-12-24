@@ -24,6 +24,8 @@ export interface Note<Body> {
   reviewedAt: string | null
   updatedAt: string
 }
+/** A note without its text, enough for the plan of the day. */
+export interface NoteState extends Omit<Note<unknown>, 'body'> { kind: NoteKind; /** Only stories have a title, themes and an end */ title: string | null; themes: string[] | null; complete: boolean }
 export const NOTE_KEY = /^[a-z0-9-]{1,60}$/
 
 export type Progress = 'new' | 'draft' | 'again' | 'solved'

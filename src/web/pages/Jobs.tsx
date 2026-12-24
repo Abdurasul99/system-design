@@ -3,6 +3,7 @@ import { APPLICATION_STATUSES, COUNTRY_NAMES, EXTENSION, isNamed, isOlder, LIMIT
 import { api, ApiError, errorCode } from '../api.ts'
 import { formatDate, Icon, Logo, Notice, Strip } from '../components/ui.tsx'
 import { useT } from '../i18n.tsx'
+import { prepareFor } from '../prepare.ts'
 
 const TABS = [['', 'Вакансии|Vacancies|채용 공고'], ['applications', 'Мои заявки|My applications|내 지원'], ['profile', 'Моя анкета|My details|내 정보']] as const
 const STATUS: Record<ApplicationStatus, string> = {
@@ -64,7 +65,7 @@ export function Jobs({ tab = '' }: { tab?: string | undefined }) {
 
   if (!state) return <><div className="band"><h1>{t('Работа|Jobs|채용')}</h1>{!error && <div className="waiting" aria-hidden="true"><span /><span /></div>}</div><Notice code={error} /></>
   const { applicant, matches, applications } = state
-  if (!applicant) return <Start onFile={upload} error={error} applications={applications} />
+  if (!applicant) return <Start onFile={upload} error={error} applications={applications} run={run} />
   const sent = applications.filter(entry => entry.status !== 'skipped' && isToday(entry.appliedAt)).length
   const active = TABS.find(([id]) => id === tab)?.[0] ?? ''
   return (
@@ -117,7 +118,7 @@ function Drop({ onFile, children }: { onFile: (file: File) => Promise<boolean>; 
     </label>
   )
 }
-function Start({ onFile, error, applications }: { onFile: (file: File) => Promise<boolean>; error: string | null; applications: Application[] }) {
+function Start({ onFile, error, applications, run }: { onFile: (file: File) => Promise<boolean>; error: string | null; applications: Application[]; run: Run }) {
   const { t } = useT()
   return (
     <>
@@ -132,7 +133,7 @@ function Start({ onFile, error, applications }: { onFile: (file: File) => Promis
         <li><strong>{t('Отправка|Sending|제출')}</strong><p>{t('Ты проверяешь анкету и нажимаешь Submit или включаешь отправку без тебя. Заявка сама попадает в список: компания, дата, что было отправлено.|You check the form and press Submit, or turn on sending without you. The application appears in your list by itself: company, date and what was sent.|확인 후 Submit을 누르거나 자동 제출을 켜세요. 회사, 날짜, 보낸 내용이 목록에 자동으로 기록됩니다.')}</p></li>
       </ol>
       <p className="muted">{t('Резюме хранится в твоём аккаунте, удалить его можно в любой момент. ИИ получает его текст без имени, телефона, почты и адреса.|The CV is kept in your account and you can delete it at any time. The AI gets its text without your name, phone, e-mail and address.|이력서는 내 계정에만 저장되며 언제든 삭제할 수 있습니다. AI에는 이름, 전화번호, 이메일, 주소를 뺀 내용만 전달됩니다.')}</p>
-      {applications.length > 0 && <Applications list={applications} run={null} />}
+      {applications.length > 0 && <Applications list={applications} run={run} named />}
     </>
   )
 }
@@ -408,7 +409,8 @@ function Filter({ applicant, run }: { applicant: Applicant; run: Run }) {
 
 // ---- What was sent ----
 
-function Applications({ list, run }: { list: Application[]; run: Run | null }) {
+/** `named`: the page has no tab above that says what this list is. */
+function Applications({ list, run, named = false }: { list: Application[]; run: Run; named?: boolean }) {
   const { t } = useT()
   const [status, setStatus] = useState<ApplicationStatus | ''>('')
   const [shown, setShown] = useState(PAGE)
@@ -417,8 +419,8 @@ function Applications({ list, run }: { list: Application[]; run: Run | null }) {
   const found = status ? list.filter(entry => entry.status === status) : sent
   return (
     <section>
-      <h2 className={run ? 'sr-only' : ''}>{t('Мои заявки|My applications|내 지원')}</h2>
-      {adding && run && (
+      <h2 className={named ? '' : 'sr-only'}>{t('Мои заявки|My applications|내 지원')}</h2>
+      {adding && (
         <form className="panel form" onSubmit={event => {
           event.preventDefault()
           const data = Object.fromEntries(new FormData(event.currentTarget))
@@ -434,18 +436,19 @@ function Applications({ list, run }: { list: Application[]; run: Run | null }) {
         <button aria-pressed={!status} onClick={() => setStatus('')}>{t('Все|All|전체')} {sent.length}</button>
         {APPLICATION_STATUSES.map(value => { const number = list.filter(entry => entry.status === value).length; return number > 0 && <button key={value} aria-pressed={status === value} onClick={() => { setStatus(value); setShown(PAGE) }}>{t(STATUS[value])} {number}</button> })}
       </Strip>}
-      {run && !adding && <button className="link add-by-hand" onClick={() => setAdding(true)}>{t('Добавить заявку, отправленную в другом месте|Add an application sent elsewhere|다른 곳에서 지원한 내역 추가')}</button>}
+      {!adding && <button className="link add-by-hand" onClick={() => setAdding(true)}>{t('Добавить заявку, отправленную в другом месте|Add an application sent elsewhere|다른 곳에서 지원한 내역 추가')}</button>}
       {!found.length && <p className="empty">{t('Здесь появится каждая отправленная заявка: компания, дата, резюме и ответы.|Every application you send appears here: company, date, CV and answers.|제출한 지원이 여기에 표시됩니다: 회사, 날짜, 이력서, 답변.')}</p>}
       <ul className="rows jobs">{found.slice(0, shown).map(entry => <Sent key={entry.id} entry={entry} run={run} />)}</ul>
       {found.length > shown && <button className="secondary" onClick={() => setShown(shown + PAGE)}>{t('Показать ещё|Show more|더 보기')}</button>}
     </section>
   )
 }
-function Sent({ entry, run }: { entry: Application; run: Run | null }) {
+function Sent({ entry, run }: { entry: Application; run: Run }) {
   const { t, lang } = useT()
   const [asking, setAsking] = useState(false)
-  const remove = () => run?.(async () => { await api('POST', `/jobs/applications/${entry.id}/delete`) })
-  const change = (part: { status?: ApplicationStatus; note?: string }) => run?.(async () => { await api('PUT', `/jobs/applications/${entry.id}`, part) })
+  const [day, setDay] = useState(entry.interviewOn)
+  const remove = () => run(async () => { await api('POST', `/jobs/applications/${entry.id}/delete`) })
+  const change = (part: { status?: ApplicationStatus; note?: string; interviewOn?: string }) => run(async () => { await api('PUT', `/jobs/applications/${entry.id}`, part) })
   return (
     <li className="with-logo">
       <Logo name={entry.company} />
@@ -454,7 +457,7 @@ function Sent({ entry, run }: { entry: Application; run: Run | null }) {
         <span className="job-place"><b>{entry.company}</b> {entry.location}</span>
         <details className="sent-details"><summary>{t('Что отправлено|What was sent|보낸 내용')}</summary>
           {entry.cvName ? <p>{t('Резюме|CV|이력서')}: {entry.cvName}</p> : <p>{t('Эта заявка отмечена вручную, ответы не записаны.|This application was added by hand, the answers were not recorded.|직접 추가한 지원이라 답변 기록이 없습니다.')}</p>}
-          {run && !entry.answers.length && (asking ? <p className="links"><button className="secondary wrong" onClick={remove}>{t('Да, удалить запись|Yes, delete this record|네, 기록을 삭제')}</button><button className="link" onClick={() => setAsking(false)}>{t('Отмена|Cancel|취소')}</button></p>
+          {!entry.answers.length && (asking ? <p className="links"><button className="secondary wrong" onClick={remove}>{t('Да, удалить запись|Yes, delete this record|네, 기록을 삭제')}</button><button className="link" onClick={() => setAsking(false)}>{t('Отмена|Cancel|취소')}</button></p>
             // A mark comes back with one click; a note or a record from elsewhere would be lost for good.
             : <button className="link" onClick={() => (entry.vacancyId && !entry.note ? remove() : setAsking(true))}>{entry.vacancyId ? t('Убрать отметку и вернуть в вакансии|Remove the mark and return it to the vacancies|표시를 지우고 공고로 되돌리기') : t('Удалить запись|Delete this record|기록 삭제')}</button>)}
           {entry.answers.length > 0 && <dl>{entry.answers.map((pair, index) => <div key={index}><dt>{pair.question}</dt><dd>{pair.answer}</dd></div>)}</dl>}
@@ -462,10 +465,19 @@ function Sent({ entry, run }: { entry: Application; run: Run | null }) {
       </div>
       <div className="row-facts"><span>{formatDate(entry.appliedAt, lang)}</span>{entry.fit !== null && <span>{t('Совпадение|Fit|적합도')} {entry.fit}%</span>}
         {entry.auto && <span>{t('Отправлено без тебя|Sent without you|자동 제출')}</span>}
-        {entry.status === 'interview' && <a href={`#/companies/${encodeURIComponent(entry.company)}`}>{t('Подготовиться к интервью|Prepare for the interview|면접 준비하기')}</a>}</div>
+        {entry.status === 'interview' && <a href={`#/companies/${encodeURIComponent(entry.company)}`}>{t('Что там спрашивают|What they ask there|무엇을 묻는지 보기')}</a>}</div>
       <div className="job-status">
-        <select aria-label={`${t('Статус|Status|상태')}: ${entry.company}, ${entry.title}`} className={`is-${entry.status}`} disabled={!run} value={entry.status} onChange={event => change({ status: event.target.value as ApplicationStatus })}>{APPLICATION_STATUSES.map(value => <option key={value} value={value}>{t(STATUS[value])}</option>)}</select>
-        <input aria-label={`${t('Заметка|Note|메모')}: ${entry.company}, ${entry.title}`} disabled={!run} placeholder={t('Заметка|Note|메모')} maxLength={2000} defaultValue={entry.note} onBlur={event => { if (event.target.value.trim() !== entry.note) void change({ note: event.target.value }) }} />
+        <select aria-label={`${t('Статус|Status|상태')}: ${entry.company}, ${entry.title}`} className={`is-${entry.status}`} value={entry.status} onChange={event => change({ status: event.target.value as ApplicationStatus })}>{APPLICATION_STATUSES.map(value => <option key={value} value={value}>{t(STATUS[value])}</option>)}</select>
+        <input aria-label={`${t('Заметка|Note|메모')}: ${entry.company}, ${entry.title}`} placeholder={t('Заметка|Note|메모')} maxLength={2000} defaultValue={entry.note} onBlur={event => { if (event.target.value.trim() !== entry.note) void change({ note: event.target.value }) }} />
+        {entry.status === 'interview' && <>
+          <label>{t('Дата интервью|Interview date|면접 날짜')}<input type="date" value={day} onChange={event => {
+            const next = event.target.value
+            setDay(next)
+            // While the year is being typed, it is 0002 and then 0020 for a moment.
+            if (!next || next > '2020') void change({ interviewOn: next })
+          }} /></label>
+          <button className="primary" onClick={() => void run(async () => { await prepareFor({ ...entry, interviewOn: day }); location.hash = '#/' })}><Icon name="today" />{t('Составить план|Build my plan|계획 만들기')}</button>
+        </>}
       </div>
     </li>
   )

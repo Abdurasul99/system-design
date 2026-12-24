@@ -31,6 +31,11 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
     if (await jobs.isStale()) refresh()
     return c.json(await jobs.overview(c.var.account.id))
   })
+  app.get('/api/jobs/news', async c => {
+    const { since } = z.object({ since: z.iso.datetime() }).parse(c.req.query())
+    if (await jobs.isStale()) refresh()
+    return c.json(await jobs.news(c.var.account.id, since))
+  })
 
   // ---- CV ----
   app.put('/api/jobs/cv', async c => {
@@ -134,8 +139,8 @@ export function jobRoutes(app: Hono<{ Variables: { account: Account } }>, { jobs
     return id !== null && await jobs.unmark(c.var.account.id, id) ? c.json({ ok: true }) : c.json({ error: 'not_found' }, 404)
   })
   app.put('/api/jobs/applications/:id', async c => {
-    const body = z.object({ status: z.enum(APPLICATION_STATUSES).nullable().default(null), note: z.string().trim().max(2000).nullable().default(null) }).parse(await c.req.json())
-    const id = toId(c.req.param('id')), changed = id === null ? null : await jobs.change(c.var.account.id, id, body.status, body.note)
+    const body = z.object({ status: z.enum(APPLICATION_STATUSES).nullable().default(null), note: z.string().trim().max(2000).nullable().default(null), interviewOn: z.union([z.literal(''), z.iso.date()]).nullable().default(null) }).parse(await c.req.json())
+    const id = toId(c.req.param('id')), changed = id === null ? null : await jobs.change(c.var.account.id, id, body.status, body.note, body.interviewOn)
     return changed ? c.json(changed) : c.json({ error: 'not_found' }, 404)
   })
 }

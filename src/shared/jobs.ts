@@ -39,9 +39,21 @@ export interface Match extends Vacancy { fit: Fit }
 export interface Application {
   id: number; vacancyId: number | null; company: string; title: string; location: string; url: string; status: ApplicationStatus
   fit: number | null; cvName: string; answers: { question: string; answer: string }[]; note: string; appliedAt: string; statusAt: string
+  /** The day of the interview, "2027-01-10"; empty while it is not known */
+  interviewOn: string
   /** Sent by the extension without a look of the person */
   auto: boolean
 }
+/** What the first page tells about the applications. */
+export interface JobNews {
+  /** Vacancies that fit; null before there is a CV */
+  fit: number | null
+  /** How many of them the companies have opened in the last two days */
+  fresh: number
+  sent: number; perDay: number; replies: number
+  interviews: Pick<Application, 'id' | 'company' | 'title' | 'interviewOn'>[]
+}
+export const FRESH_DAYS = 2
 export interface JobsState {
   applicant: Applicant | null
   matches: Match[]

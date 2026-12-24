@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test'
 import type { Page } from 'playwright-core'
-import { openPage, startSite, type Site } from './site.ts'
+import { problemById } from '../../src/web/content/problems/index.ts'
+import { openPage, solve, startSite, type Site } from './site.ts'
 
 let site: Site
 let page: Page
@@ -108,6 +109,55 @@ describe('plan for today', () => {
     await page.locator('.target-form').waitFor({ state: 'detached' })
     // Assert
     await page.waitForFunction(count => document.querySelectorAll('.day li').length > count, before)
+  })
+
+  test('without a company the day is made of common tasks, and a solved one is ticked off', async () => {
+    // Arrange
+    await page.getByRole('button', { name: 'Начать без компании' }).click()
+    const [lesson, design] = await tasks()
+    await page.getByRole('button', { name: 'Выбрать компанию или дату' }).click()
+    await page.locator('[name=minutes]').selectOption('90')
+    await page.getByRole('button', { name: 'Составить план' }).click()
+    await page.locator('.day li').nth(2).waitFor()
+    // Act
+    await page.locator('.day a', { hasText: 'Two Sum' }).click()
+    await solve(page, problemById('two-sum')!.js)
+    await page.locator('.solved').waitFor()
+    await go('')
+    await page.locator('.day .done').waitFor()
+    // Assert
+    assert.deepEqual([lesson, design], ['now Кэш и TTL', 'URL shortener'])
+    assert.equal(await page.locator('.day .done > div > a').innerText(), 'Two Sum')
+    assert.equal(await page.locator('.way-to li', { hasText: 'Кодинг' }).locator('.ring').innerText(), '1/48')
+    assert.equal(await page.locator('h1').innerText(), 'Подготовка к интервью')
+    assert.deepEqual(complaints, [])
+  })
+
+  test('a story from the plan opens with its theme and keeps its address', async () => {
+    // Arrange
+    await go('practice/stories/new?theme=mistake')
+    // Act
+    await page.waitForURL(/stories\/s-[0-9a-f]{8}\?theme=mistake$/)
+    // Assert
+    await page.locator('.story').waitFor()
+    assert.deepEqual(complaints, [])
+  })
+
+  test('an interview from the applications becomes the plan with one click', async () => {
+    // Arrange
+    const send = (method: string, path: string, data: object) => page.request.fetch(`${site.url}${path}`, { method, data })
+    const add = async (company: string, interviewOn: string) => { const { id } = await (await send('POST', 'api/jobs/applications', { company, title: 'Server Developer' })).json(); await send('PUT', `api/jobs/applications/${id}`, { status: 'interview', interviewOn }) }
+    await add('Kakao', localDay(9))
+    await add('Toss', localDay(-2))
+    await page.reload()
+    // Act
+    await page.getByRole('button', { name: 'Готовиться к Kakao' }).click()
+    // Assert
+    await page.locator('.day').waitFor()
+    assert.deepEqual([await page.locator('h1').innerText(), await page.locator('.countdown b').innerText(), await page.locator('.target .lead').innerText()], ['Kakao', '9 дней', 'Server Developer'])
+    assert.ok((await tasks()).length > 1, 'there are no stored questions of this company, but there is a plan')
+    assert.deepEqual(await page.locator('.calls div > b').allInnerTexts(), ['Toss'], 'only the interview that is over still waits for its result')
+    assert.deepEqual(complaints, [])
   })
 
   test('changing the target can be cancelled', async () => {

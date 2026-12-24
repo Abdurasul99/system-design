@@ -53,7 +53,9 @@ async function start() {
   const compare = async (page: Page) => { if (await page.locator('.stage-answer .primary').count()) await page.locator('.stage-answer .primary').click() }
   const step = (index: number) => (page: Page) => page.locator('.steps button').nth(index).click()
   screens = {
-    'a new person': [['welcome', ''], ['position and date', '', page => page.locator('.company-card').first().click()], ['assistant', 'learn', page => page.locator('.ask-ai').click()], ['no interviews', 'practice/interviews'], ['no solutions', 'practice'], ['no CV', 'jobs'], ['own account', 'account']],
+    'a new person': [['welcome', ''], ['position and date', '', page => page.locator('.company-card').first().click()],
+      // Only the answer is pretended, so the first visit stays the first visit for the other sizes.
+      ['a plan without a company', '', async page => { await page.route('**/api/target', route => route.fulfill({ json: { company: '', role: '', level: '', interviewDate: null, minutes: 120 } }), { times: 1 }); await page.reload(); await page.locator('.day').waitFor() }], ['assistant', 'learn', page => page.locator('.ask-ai').click()], ['no interviews', 'practice/interviews'], ['no solutions', 'practice'], ['no CV', 'jobs'], ['own account', 'account']],
     'plan and questions': [
       ['today', ''], ['companies', 'companies'], ['every company', 'companies', page => page.locator('.finder > .secondary').click()], ['company page', 'companies/Uber'], ['company without questions', 'companies/Netflix'], ['unknown company', 'companies/Zzz%20Corp'], ['target form', '', page => page.locator('.title-row .secondary').click()], ['questions', 'questions'], ['company', 'questions?company=Uber'],
       ['AI search', 'questions?company=Meta&role=SWE'], ['nothing found', 'questions?company=Stripe&category=behavioral'], ['missing question', 'questions/99999'],

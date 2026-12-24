@@ -31,6 +31,7 @@ const PART: Record<Part, { name: string; hint: string }> = {
 
 export default function Stories({ item, params }: { item: string | undefined; params: URLSearchParams }) {
   const stories = useApi<StoryNote[]>('/notes/story'), answers = useApi<AnswerNote[]>('/notes/answer')
+  if (item === 'new') return <NewStory theme={params.get('theme')} />
   if (item && item !== 'rehearse' && !KEY.test(item)) return <Missing href={HOME} label="Все истории|All stories|모든 이야기" />
   // Without the server the page still works; what is written stays in the browser.
   if ((!stories.data && !stories.error) || (!answers.data && !answers.error)) return <div className="waiting" aria-hidden="true"><span /><span /></div>
@@ -39,6 +40,12 @@ export default function Stories({ item, params }: { item: string | undefined; pa
   if (item === 'rehearse') return <Rehearse key={params.toString()} stories={own} answers={answers.data ?? []} params={params} />
   if (item) return <Editor key={item} id={item} stored={own.find(note => note.key === item)} theme={isTheme(theme) ? theme : null} />
   return <Bank stories={own} answers={answers.data ?? []} error={stories.error ?? answers.error} />
+}
+
+/** A link that begins a story, for example from the plan of the day. The address gets the key of the story, so a reload finds it again. */
+function NewStory({ theme }: { theme: string | null }) {
+  useEffect(() => { location.replace(isTheme(theme) ? newStory(theme) : HOME) }, [theme])
+  return null
 }
 
 // ---- The bank ----

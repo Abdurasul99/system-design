@@ -216,6 +216,8 @@ const MIGRATIONS = [
   ALTER TABLE applicants ADD COLUMN facts_read jsonb NOT NULL DEFAULT '{}';
   UPDATE applicants SET facts_read = jsonb_build_object('company', facts->'company', 'title', facts->'title', 'since', facts->'since', 'school', facts->'school', 'degree', facts->'degree', 'discipline', facts->'discipline');
   `,
+  // The day of the interview as the person wrote it: a day has no time zone.
+  "ALTER TABLE applications ADD COLUMN interview_on text NOT NULL DEFAULT ''",
 ]
 
 // Both drivers hand timestamps over as "2026-12-22 06:15:29.265+00"; the app uses ISO strings everywhere.

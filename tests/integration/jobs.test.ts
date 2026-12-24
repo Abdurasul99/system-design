@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Accounts } from '../../src/server/auth.ts'
 import { JobStore } from '../../src/server/jobs/store.ts'
-import type { Applicant, Application, JobsState } from '../../src/shared/jobs.ts'
+import type { Applicant, Application, JobNews, JobsState } from '../../src/shared/jobs.ts'
 import { setup, text } from '../helpers.ts'
 import { base64, CV, fakeBoards, published, THREE_BOARDS } from '../jobs.ts'
 
@@ -193,6 +193,33 @@ test('sent once: what was sent is kept, a repeated message changes nothing, the 
   // What the person typed themselves answers the same question of the next company.
   const { answers } = await json<{ answers: object }>('POST', `/api/jobs/vacancies/${now.matches[0]!.id}/answers`, { fields: [{ id: 'pay', label: 'Expected salary per year *', type: 'text', options: [], required: true }] })
   assert.deepEqual(answers, { pay: ['80,000 EUR'] })
+})
+
+test('the first page hears about today, the answers and the interviews in the order of their dates', async t => {
+  const { call, json, state, db } = await ready(t)
+  const since = new Date(Date.now() - 3_600_000).toISOString(), news = () => json<JobNews>('GET', `/api/jobs/news?since=${since}`)
+  const before = await news()
+  assert.deepEqual([before.fit, before.sent, before.perDay, before.replies, before.interviews], [state.matches.length, 0, 50, 0, []])
+  const add = async (company: string, change: object) => { const { id } = await json<Application>('POST', '/api/jobs/applications', { company, title: 'Backend' }); return json<Application>('PUT', `/api/jobs/applications/${id}`, change) }
+  await add('No date', { status: 'interview' })
+  const later = await add('Later', { status: 'interview', interviewOn: '2027-02-01' })
+  await add('Sooner', { status: 'interview', interviewOn: '2027-01-10' })
+  await add('Reply', { status: 'reply' })
+  await call('POST', `/api/jobs/vacancies/${state.matches[0]!.id}/skip`, {})
+  const old = await add('Yesterday', {})
+  await db.query("UPDATE applications SET applied_at = now() - interval '1 day' WHERE id = $1", [old.id])
+  const after = await news()
+  assert.deepEqual([after.fit, after.sent, after.replies, after.interviews.map(entry => [entry.company, entry.interviewOn])], [state.matches.length - 1, 4, 1, [['Sooner', '2027-01-10'], ['Later', '2027-02-01'], ['No date', '']]])
+  // Another change leaves the date alone, and it can be taken back.
+  assert.equal((await json<Application>('PUT', `/api/jobs/applications/${later.id}`, { note: 'x' })).interviewOn, '2027-02-01')
+  assert.equal((await json<Application>('PUT', `/api/jobs/applications/${later.id}`, { interviewOn: '' })).interviewOn, '')
+  assert.equal((await call('PUT', `/api/jobs/applications/${later.id}`, { interviewOn: '2027-02-31' })).status, 400)
+  assert.equal((await call('GET', '/api/jobs/news?since=today')).status, 400)
+})
+
+test('the first page of somebody without a CV has no vacancies to talk about', async t => {
+  const { json } = await setup(t)
+  assert.deepEqual(await json('GET', '/api/jobs/news?since=2026-12-24T00:00:00.000Z'), { fit: null, fresh: 0, sent: 0, perDay: 50, replies: 0, interviews: [] })
 })
 
 test('tracking: status, note, an application from elsewhere, a skipped vacancy that was sent after all', async t => {

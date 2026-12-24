@@ -1,7 +1,7 @@
 // The AI helps with stories: it reads only the story or the CV without contacts, and an invented place in the CV does not get through.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Note } from '../../src/shared/notes.ts'
+import type { Note, NoteState } from '../../src/shared/notes.ts'
 import { EMPTY_STORY, type Story, type StoryIdea, type StoryReview } from '../../src/shared/story.ts'
 import { setup, text } from '../helpers.ts'
 import { base64, CV } from '../jobs.ts'
@@ -16,12 +16,13 @@ test('a story is kept with its themes, and an unknown theme is refused', async t
   assert.equal((await json<Note<{ text: string }>>('PUT', '/api/notes/answer/about-me', { text: 'I build services.' })).body.text, 'I build services.')
 })
 
-test('what is due today is counted by kind', async t => {
+test('the state of stories and prepared answers says what is due', async t => {
   const { json, db } = await setup(t)
   for (const [kind, key, body] of [['story', 's-0000000a', story], ['story', 's-0000000b', story], ['answer', 'about-me', { text: 'x' }]] as const) { await json('PUT', `/api/notes/${kind}/${key}`, body); await json('POST', `/api/notes/${kind}/${key}/review`, { success: false }) }
-  assert.deepEqual(await json('GET', '/api/notes'), [])
+  const due = async () => (await json<NoteState[]>('GET', '/api/notes')).filter(note => note.dueAt! <= new Date().toISOString()).map(note => note.key).sort()
+  assert.deepEqual(await due(), [])
   await db.query("UPDATE notes SET due_at = now() - interval '1 hour' WHERE kind = 'story'")
-  assert.deepEqual(await json('GET', '/api/notes'), [{ kind: 'story', due: 2 }])
+  assert.deepEqual(await due(), ['s-0000000a', 's-0000000b'])
 })
 
 test('the AI reads a story like an interviewer', async t => {

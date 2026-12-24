@@ -1,7 +1,7 @@
 // What a person writes while practising is kept in the account, is private and comes back for review.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeNote, Note } from '../../src/shared/notes.ts'
+import type { CodeNote, Note, NoteState } from '../../src/shared/notes.ts'
 import { setup } from '../helpers.ts'
 
 const body = (python: string): CodeNote => ({ language: 'python', python, javascript: '' })
@@ -61,4 +61,20 @@ test('wrong names, texts that are too long and too many notes are refused', asyn
   await db.query("INSERT INTO notes (user_id, kind, key, body) SELECT 1, 'code', 'n-' || n, '{}' FROM generate_series(1, 300) n")
   assert.equal((await call('PUT', '/api/notes/code/one-more', body(''))).status, 400)
   assert.equal((await call('PUT', '/api/notes/code/n-5', body('still fine'))).status, 200)
+})
+
+test('the plan of the day gets what was practised, without the texts', async t => {
+  const { json, db } = await setup(t)
+  const part = { situation: 's', task: 't', action: 'a', result: 'r', lesson: 'l' }
+  await json('PUT', '/api/notes/code/two-sum', body('secret solution'))
+  await json('POST', '/api/notes/code/two-sum/review', { success: true })
+  await json('PUT', '/api/notes/story/s-0000000a', { title: 'Outage', themes: ['incident'], ...part })
+  await json('PUT', '/api/notes/story/s-0000000b', { title: 'Begun', themes: [], ...part, lesson: ' \n ' })
+  const [other] = await db.query<{ id: number }>("INSERT INTO users (login, password_hash) VALUES ('other', '') RETURNING id")
+  await db.query("INSERT INTO notes (user_id, kind, key, body) VALUES ($1, 'code', 'trie', '{}')", [other!.id])
+  const states = await json<NoteState[]>('GET', '/api/notes')
+  assert.deepEqual(states.map(({ kind, key, title, themes, complete, streak }) => [kind, key, title, themes, complete, streak]), [
+    ['story', 's-0000000b', 'Begun', [], false, 0], ['story', 's-0000000a', 'Outage', ['incident'], true, 0], ['code', 'two-sum', null, null, false, 1]])
+  assert.ok(states[2]!.dueAt && states[2]!.reviewedAt)
+  assert.ok(!JSON.stringify(states).includes('secret'))
 })

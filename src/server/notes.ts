@@ -2,9 +2,9 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import { STAGES } from '../shared/design.ts'
 import { isNamed } from '../shared/jobs.ts'
-import { NOTE_KEY, NOTES, type Note, type NoteKind } from '../shared/notes.ts'
+import { NOTE_KEY, NOTES, type Note, type NoteKind, type NoteState } from '../shared/notes.ts'
 import { nextReview } from '../shared/plan.ts'
-import { storySchema } from '../shared/story.ts'
+import { PARTS, storySchema } from '../shared/story.ts'
 import { LANGS, type Account } from '../shared/types.ts'
 import { designById } from '../web/content/designs/index.ts'
 import type { Ai } from './ai/client.ts'
@@ -24,8 +24,14 @@ export function noteRoutes(app: Hono<{ Variables: { account: Account } }>, { db,
   const kindOf = (text: string): NoteKind | null => (Object.hasOwn(NOTES, text) ? text as NoteKind : null)
   const find = async (user: number, kind: NoteKind, key: string) => (await db.query<Row>(`SELECT ${COLUMNS} FROM notes WHERE user_id = $1 AND kind = $2 AND key = $3`, [user, kind, key]))[0]
 
-  /** How much of each kind is due for a review today. */
-  app.get('/api/notes', async c => c.json(await db.query<{ kind: NoteKind; due: number }>('SELECT kind, count(*)::int AS due FROM notes WHERE user_id = $1 AND due_at <= now() GROUP BY kind ORDER BY kind', [c.var.account.id])))
+  /** What was practised and when, without the texts: the plan of the day is made from it. */
+  app.get('/api/notes', async c => {
+    const rows = await db.query<Omit<Row, 'body'> & Pick<NoteState, 'kind' | 'title' | 'themes' | 'complete'>>(`
+      SELECT kind, key, streak, due_at, reviewed_at, updated_at, body->>'title' AS title, body->'themes' AS themes,
+        kind = 'story' AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) part WHERE coalesce(body->>part, '') !~ '\\S') AS complete
+      FROM notes WHERE user_id = $1 ORDER BY updated_at DESC`, [c.var.account.id, [...PARTS]])
+    return c.json(rows.map(({ kind, title, themes, complete, ...row }): NoteState => { const { body: _body, ...note } = toNote({ ...row, body: null }); return { kind, title, themes, complete, ...note } }))
+  })
   app.get('/api/notes/:kind', async c => {
     const kind = kindOf(c.req.param('kind'))
     if (!kind) return c.json({ error: 'not_found' }, 404)

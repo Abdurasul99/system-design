@@ -65,7 +65,7 @@ The AI search reads the web, then stores a question only if its link is a page t
 
 A lesson animation is a script (`content/movie.ts`): parts on a grid and moments in which something travels and the parts change. A drawing by the assistant has the same format, so it plays in the same player. The server checks it first (`tidyScene`), and the page shows it while it is still being written.
 
-The plan of a day counts the minutes of every task. It holds what was done today, due reviews, one lesson and new questions of the least practised types. The day before the interview brings nothing new.
+The plan of a day counts the minutes of every task. It holds what was done today, due reviews, one lesson and new questions of the least practised types. The day before the interview brings nothing new. Questions of the company come first; where it has none, the tasks of the trainer fill in, so there is a plan for a company nobody has reported on and also without any company. The first page knows these tasks only by name (`content/drills.ts`, compared with the real ones by a test), because the tasks themselves are heavy. An application with the status "Interview" and its date becomes the plan with one click.
 
 Algorithm animations are recorded from the real algorithm while it runs, so they always match the code next to them.
 

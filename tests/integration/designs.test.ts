@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { EMPTY_DESIGN, type DesignNote, type DesignReview } from '../../src/shared/design.ts'
-import type { Note } from '../../src/shared/notes.ts'
+import type { Note, NoteState } from '../../src/shared/notes.ts'
 import { setup, text } from '../helpers.ts'
 
 const ask = { id: 'url-shortener', stage: 'numbers', answer: '12 writes and 1,200 reads per second.', lang: 'en' }
@@ -17,7 +17,8 @@ test('an attempt is kept, finished and comes back for review', async t => {
   assert.equal(reviewed.streak, 1)
   assert.ok(reviewed.dueAt! > new Date().toISOString())
   await db.query("UPDATE notes SET due_at = now() - interval '1 hour'")
-  assert.deepEqual(await json('GET', '/api/notes'), [{ kind: 'design', due: 1 }])
+  const [state] = await json<NoteState[]>('GET', '/api/notes')
+  assert.deepEqual([state!.kind, state!.key, state!.streak, state!.dueAt! < new Date().toISOString()], ['design', 'url-shortener', 1, true])
   for (const wrong of [{ ...half, score: 101 }, { ...half, shown: ['gossip'] }, { ...half, ticked: ['<b>'] }, { ...half, answers: { ...half.answers, deep: 'x'.repeat(6001) } }]) assert.equal((await call('PUT', path, wrong)).status, 400)
 })
 
