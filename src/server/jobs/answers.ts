@@ -14,10 +14,11 @@ export const learnKey = (label: string, company: string) => simple(label).split(
 const PRIVATE_LIFE = /\b(gender|race|ethnic\w*|hispanic|latin[oax]|veteran|disabilit\w+|sexual orientation|transgender|pronouns?|lgbt\w*|religio\w+|marital)\b/i
 const PROMISE = /\b(i (?:agree|certify|acknowledge|confirm|consent|understand|have read|attest)|confirm receipt|terms (?:of|and)|arbitration|by (?:checking|submitting|selecting))\b/i
 const PRIVACY = /privacy (?:notice|policy|statement)|data (?:protection|processing|privacy)|gdpr|(?:process|stor|retain|collect|handl)\w*\b[^.?!]{0,60}\b(?:my|your|personal) (?:personal )?(?:data|information|details)\b|개인 ?정보/i
-/** "Do you have experience with GDPR?" is about work, not about a consent. */
-const isConsent = (label: string) => PRIVACY.test(label) && !/\bexperience\b|\bfamiliar|\bknowledge\b|\bworked\b|have you (?:ever|built|designed|used)|경험/i.test(label)
+const AGREES = /\b(?:consent|agree|accept|acknowledge|permission|authori[sz]e|allow|confirm|have read)\w*|동의/i
+/** "Do you have experience with GDPR?" is about work. With any word of agreement it stays a consent, whatever else it names. */
+const isConsent = (label: string) => (AGREES.test(label) && /\b(?:my|your|personal) (?:personal )?(?:data|information|details)\b/i.test(label)) || PRIVACY.test(label) && (AGREES.test(label) || !/\bexperience\b|\bfamiliar|\bknowledge\b|\bworked\b|have you (?:ever|built|designed|used)|경험/i.test(label))
 /** A consent that also promises something else is not only about the data of this application. */
-const MORE_THAN_DATA = /arbitration|certif|accura|truthful|terms (?:of|and)|marketing|newsletter|promotion|background check|third.part|text messages?|\bsms\b|마케팅|광고|제 ?3 ?자/i
+const MORE_THAN_DATA = /arbitration|certif|accura|truthful|terms (?:of|and)|marketing|newsletter|promotion|background check|third.part|text messages?|\bsms\b|\bshar(?:e|ed|ing)\b|disclos|\bpartners?\b|affiliate|subsidiar|transfer|abroad|overseas|outside (?:of )?(?:the|your)|future (?:\w+ )?(?:opportunit|opening|position|role|job|vacanc)|talent (?:pool|community|network)|sensitive|special categor|biometric|health|automated|artificial intelligence|\bai\b|\bsell\b|마케팅|광고|제 ?3 ?자|제공|국외|해외|이전|민감 ?정보|고유 ?식별|인재 ?풀/i
 /** Whether this very application was written with the help of an AI is for the person to say. */
 const ABOUT_AI = /\b(?:chatgpt|artificial intelligence|generative|\bai\b|llms?)\b[^?]{0,80}\b(?:used?|using|assist\w*|help\w*|generated?|writ\w+|application|interview)\b|\b(?:use|used|using)\b[^?]{0,40}\b(?:ai|chatgpt|llms?)\b/i
 
@@ -116,7 +117,8 @@ export function knownAnswer(field: FormField, { contacts, facts, cvText }: Perso
   }
   if (PRIVATE_LIFE.test(label)) return choose(field, /decline|prefer not|(?:do not|don.t) (?:wish|want)|not to (?:say|answer|disclose|self)|choose not/i)
   if (isConsent(label) && (field.type === 'tick' || field.type === 'one' || field.type === 'many')) {
-    if (!facts.privacy || MORE_THAN_DATA.test(label)) return null
+    // Only what clearly speaks of processing or of a notice is agreed to; anything else is for the person.
+    if (!facts.privacy || !PRIVACY.test(label) || MORE_THAN_DATA.test(label)) return null
     return field.type === 'tick' ? ['yes'] : field.options.length === 1 ? field.options : choose(field, /^(?:yes|i (?:agree|accept|acknowledge|consent|confirm|have read)|accept|acknowledge|confirm|agree|consent|예|네|동의(?!하지|\s*(?:안|거부)))/i)
   }
   if (PROMISE.test(label) || ABOUT_AI.test(label)) return null
@@ -274,7 +276,7 @@ export async function answerForm(ai: Ai, fields: FormField[], person: Person, va
     const last = person.learned[learnKey(field.label, vacancy.company)], typed = last !== undefined && mayRepeat(field.label, last) ? last : undefined
     const learned = typed === undefined ? null : field.options.length ? field.options.filter(option => typed.split('\n').some(part => simple(part) === simple(option))) : [typed]
     if (known) answers[field.id] = known
-    else if (learned?.length && !PROMISE.test(field.label) && !PRIVATE_LIFE.test(field.label)) answers[field.id] = learned
+    else if (learned?.length && !PROMISE.test(field.label) && !isConsent(field.label) && !PRIVATE_LIFE.test(field.label)) answers[field.id] = learned
     else if (known === undefined && forAi(field, alone)) open.push(field)
   }
   if (!open.length || !ai.configured || !isNamed(person.contacts)) return { answers, guessed: [], error: null }

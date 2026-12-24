@@ -134,10 +134,19 @@ describe('answers that were right once', () => {
     ['How did you hear about FuriosaAI?', ['LinkedIn', 'Company website', 'Other'], {}, 'LinkedIn'], ['How did you hear about this job?', [], {}, 'LinkedIn'], ['Where did you find this vacancy?', ['Linked In', 'Indeed'], {}, 'Linked In'], ['How did you hear about us?', ['LinkedIn job post', 'LinkedIn message from a recruiter'], {}, 'LinkedIn job post'],
     ['How did you hear about us?', ['Referral', 'Job board', 'Other'], {}, 'Job board'], ['How did you hear about us?', ['Referral', 'University', 'Other'], {}, 'Other'], ['How did you learn Python?', [], {}, undefined],
     ['Do you consent to the Processing of Personal Information in the link below? Yes', [], tick, 'yes'], ['I agree to the processing of my personal data', ['I agree', 'I do not agree'], {}, 'I agree'], ['개인정보 수집 및 이용에 동의합니까?', ['동의하지 않음', '동의함'], {}, '동의함'], ['I acknowledge that I have read the Candidate Privacy Notice', ['I acknowledge'], {}, 'I acknowledge'],
+    ['Do you agree to the processing of your personal data, including education and work experience?', ['Yes', 'No'], {}, 'Yes'], ['I agree that my personal data is processed and shared with partner companies', [], tick, null], ['I consent to the transfer of my personal data outside the EU', [], tick, null], ['I agree to store my personal data for future opportunities', ['Yes', 'No'], {}, null],
+    ['Do you agree that your personal data is given to other companies?', ['Yes', 'No'], {}, null], ['Do you agree to the processing of your personal data by automated decisions?', ['Yes', 'No'], {}, null], ['개인정보 국외 이전에 동의합니까?', ['동의함', '동의하지 않음'], {}, null], ['민감정보를 포함한 개인정보 처리에 동의합니까?', ['동의함', '동의하지 않음'], {}, null],
     ['I agree to the processing of my personal data for marketing', ['Yes', 'No'], {}, null], ['개인정보 제3자 제공에 동의합니까?', ['동의함', '동의하지 않음'], {}, null], ['I agree to the privacy policy and certify that my answers are accurate', [], tick, null], ['Do you have experience with GDPR?', ['Yes', 'No'], {}, undefined], ['Email me about new jobs', [], tick, null],
   ] as [string, string[], Partial<FormField>, string | null | undefined][]) test(`decided once: ${label} ${options.join(' / ') || more.format || more.type || ''}`, () => assert.deepEqual(given(label, options, more), typeof answer === 'string' ? [answer] : answer))
 
   test('nothing is agreed to without the permission of the person', () => assert.equal(given('Do you consent to the processing of your personal data?', ['Yes', 'No'], {}, { privacy: false }), null))
+
+  test('a consent is never taken from an older answer', async () => {
+    const wide = field('Do you agree that your personal data is shared with partners?', { type: 'one', options: ['Yes', 'No'] }), plain = field('Do you agree to the processing of your personal data, including work experience?', { type: 'one', options: ['Yes', 'No'] })
+    const old = { 'do you agree that your personal data is shared with partners': 'Yes', 'do you agree to the processing of your personal data including work experience': 'Yes' }
+    assert.deepEqual([await fill([wide, plain], old, { privacy: false }), await fill([wide], old, { privacy: true })], [{}, {}])
+    assert.deepEqual(toLearn([wide, plain].map(({ label }) => ({ question: label, answer: 'Yes' })), person, london), {})
+  })
 
   test('a zero of the person is no mistake, a zero against the details is one', () => {
     const who = { ...person, facts: { ...person.facts, ...decided } }
